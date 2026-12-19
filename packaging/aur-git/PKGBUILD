@@ -1,0 +1,44 @@
+# Build from git:  put this file alone in an empty folder, edit _repo, then  makepkg -si
+_repo='https://github.com/CHANGE-ME/malawy-qraan.git'
+pkgname=malawy-qraan-git
+pkgver=r0.0
+pkgrel=1
+pkgdesc='Quran reader, prayer times for any country, adhan, Hijri calendar and Quran radio (git)'
+arch=('x86_64' 'aarch64')
+url="${_repo%.git}"
+license=('MIT')
+depends=('webkit2gtk-4.1' 'gtk3' 'mpv' 'libnotify')
+makedepends=('git' 'go' 'gcc' 'pkgconf')
+provides=('malawy-qraan')
+conflicts=('malawy-qraan')
+optdepends=('noto-fonts: Arabic UI font' 'ttf-amiri: Quranic font (AUR/other repos)' 'ttf-scheherazade-new: Quranic font alternative')
+options=('!lto')
+source=("malawy-qraan::git+${_repo}")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$srcdir/malawy-qraan"
+  printf 'r%s.%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+prepare() {
+  cd "$srcdir/malawy-qraan"
+  export GOPATH="$srcdir/gopath"
+  go mod tidy        # creates go.sum if the repo does not have one yet
+  go mod download
+}
+
+build() {
+  cd "$srcdir/malawy-qraan"
+  export GOPATH="$srcdir/gopath" CGO_ENABLED=1
+  go build -trimpath -modcacherw -tags "desktop,production,webkit2_41" \
+    -ldflags "-s -w -linkmode external" -o malawy-qraan .
+}
+
+package() {
+  cd "$srcdir/malawy-qraan"
+  install -Dm755 malawy-qraan "$pkgdir/usr/bin/malawy-qraan"
+  install -Dm644 packaging/malawy-qraan.service "$pkgdir/usr/lib/systemd/user/malawy-qraan.service"
+  install -Dm644 packaging/malawy-qraan.desktop "$pkgdir/usr/share/applications/malawy-qraan.desktop"
+  install -Dm644 packaging/malawy-qraan.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/malawy-qraan.svg"
+}

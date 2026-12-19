@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="night">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ملاوي قرآن</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="rail" aria-label="التنقل">
+  <div class="brand">ملاوي<br>قرآن</div>
+  <button class="tab on" data-tab="quran">المصحف</button>
+  <button class="tab" data-tab="prayer">المواقيت</button>
+  <button class="tab" data-tab="calendar">التقويم</button>
+  <button class="tab" data-tab="radio">الراديو</button>
+  <button class="tab" data-tab="settings">الإعدادات</button>
+</nav>
+
+<main>
+<!-- المصحف -->
+<section id="quran" class="pane on">
+  <div id="setup" class="setup" hidden>
+    <h2>تحميل نص المصحف</h2>
+    <p>النص بالرسم العثماني يُحمَّل مرة واحدة من alquran.cloud ويُتحقَّق منه (١١٤ سورة و٦٢٣٦ آية) ثم يُحفظ على جهازك.</p>
+    <button id="dl" class="primary">تحميل المصحف</button>
+    <p id="dlmsg" class="msg"></p>
+  </div>
+
+  <div id="reader" class="reader" hidden>
+    <header class="bar">
+      <div class="bar-title" id="title"></div>
+      <div class="bar-tools">
+        <button id="prev" title="السابق">‹ السابق</button>
+        <button id="next" title="التالي">التالي ›</button>
+        <button id="mode" title="تبديل العرض">عرض الصفحة</button>
+        <button id="fsm" title="تصغير الخط">أ−</button>
+        <button id="fsp" title="تكبير الخط">أ+</button>
+      </div>
+    </header>
+    <article id="text" class="mushaf" tabindex="0"></article>
+    <div id="actions" class="actions" hidden>
+      <span id="asel"></span>
+      <button id="a-play">تشغيل الآية</button>
+      <button id="a-from">تشغيل من هنا</button>
+      <button id="a-bm">إشارة</button>
+      <button id="a-copy">نسخ</button>
+      <button id="a-stop">إيقاف</button>
+    </div>
+  </div>
+
+  <aside class="index" id="index" hidden>
+    <input id="q" type="search" placeholder="ابحث في الآيات، أو اكتب رقم مثل ٢:٢٥٥" aria-label="بحث">
+    <div class="sub">
+      <button class="on" data-sub="surahs">السور</button>
+      <button data-sub="juz">الأجزاء</button>
+      <button data-sub="marks">الإشارات</button>
+      <button data-sub="found" hidden>النتائج</button>
+    </div>
+    <ul id="list"></ul>
+  </aside>
+</section>
+
+<!-- المواقيت -->
+<section id="prayer" class="pane">
+  <div id="adhan-warn" class="warn" hidden>
+    <span>الأذان حاليًا إشعار بدون صوت، لأنك لم تختر ملف الأذان بعد.</span>
+    <button id="warn-go" class="primary">اختيار ملف الأذان</button>
+  </div>
+  <div class="p-head">
+    <div>
+      <div class="big" id="p-hijri"></div>
+      <div class="muted" id="p-greg"></div>
+      <div class="muted" id="p-city"></div>
+    </div>
+    <div class="next">
+      <div class="muted">الصلاة القادمة</div>
+      <div class="big" id="p-next"></div>
+      <div class="count" id="p-count"></div>
+    </div>
+  </div>
+  <ul id="p-list" class="times"></ul>
+  <div class="qibla">
+    <svg viewBox="-60 -60 120 120" width="120" height="120" aria-label="اتجاه القبلة">
+      <circle r="54" class="ring"/>
+      <g id="needle"><path d="M0 -48 L7 0 L0 8 L-7 0 Z" class="needle"/><circle r="3" class="hub"/></g>
+      <text y="-40" x="0" class="n" text-anchor="middle">ش</text>
+    </svg>
+    <div><div class="muted">اتجاه القبلة</div><div class="big" id="q-deg"></div><div class="muted">بالدرجات من الشمال الحقيقي</div></div>
+  </div>
+</section>
+
+<!-- التقويم -->
+<section id="calendar" class="pane">
+  <div class="c-head">
+    <button id="c-prev">‹</button>
+    <div class="c-title"><div class="big" id="c-month"></div><div class="muted" id="c-greg"></div></div>
+    <button id="c-next">›</button>
+    <button id="c-today">اليوم</button>
+  </div>
+  <div id="grid" class="grid"></div>
+  <ul id="c-events" class="events"></ul>
+  <div class="conv">
+    <h3>تحويل التاريخ</h3>
+    <div class="row">
+      <label>ميلادي <input type="date" id="cv-g"></label>
+      <button id="cv-g-go">حوّل إلى هجري</button>
+      <output id="cv-g-out"></output>
+    </div>
+    <div class="row">
+      <label>هجري <input type="number" id="cv-hy" placeholder="السنة" min="1" max="1700"></label>
+      <input type="number" id="cv-hm" placeholder="الشهر" min="1" max="12">
+      <input type="number" id="cv-hd" placeholder="اليوم" min="1" max="30">
+      <button id="cv-h-go">حوّل إلى ميلادي</button>
+      <output id="cv-h-out"></output>
+    </div>
+  </div>
+</section>
+
+<!-- الراديو -->
+<section id="radio" class="pane">
+  <div class="now"><span class="muted">الآن:</span> <strong id="now">لا شيء يعمل</strong> <button id="r-stop">إيقاف</button></div>
+  <h3>محطات البث المباشر</h3>
+  <ul id="stations" class="stations"></ul>
+  <div class="row">
+    <input id="r-name" placeholder="اسم المحطة">
+    <input id="r-url" placeholder="رابط البث https://..." dir="ltr">
+    <button id="r-add">إضافة محطة</button>
+  </div>
+  <h3>تلاوة سورة</h3>
+  <div class="row">
+    <select id="rc-reciter"></select>
+    <select id="rc-surah"></select>
+    <input id="rc-from" type="number" min="1" value="1" aria-label="من الآية">
+    <button id="rc-play" class="primary">تشغيل</button>
+  </div>
+  <p id="r-msg" class="msg"></p>
+</section>
+
+<!-- الإعدادات -->
+<section id="settings" class="pane">
+  <form id="form" onsubmit="return false">
+    <h3>الموقع والمواقيت</h3>
+    <div class="row">
+      <label>الدولة <select id="s-country"></select></label>
+      <label>المدينة <select id="s-city"></select></label>
+      <label>المنطقة الزمنية <input id="s-tz" dir="ltr" placeholder="Africa/Cairo" list="tzlist"></label>
+      <datalist id="tzlist"></datalist>
+    </div>
+    <div class="row">
+      <label>خط العرض <input id="s-lat" type="number" step="0.0001" min="-90" max="90" dir="ltr"></label>
+      <label>خط الطول <input id="s-lon" type="number" step="0.0001" min="-180" max="180" dir="ltr"></label>
+      <label class="wide">اسم المكان <input id="s-cityname"></label>
+    </div>
+    <p class="muted">اختر مدينة من القائمة، أو اختر «مكان آخر» وأدخل الإحداثيات والمنطقة الزمنية بنفسك لأي مكان في العالم.</p>
+    <div class="row">
+      <label class="wide">طريقة الحساب <select id="s-method"></select></label>
+      <label>زاوية الفجر <input id="s-fajr" type="number" step="0.1" dir="ltr"></label>
+      <label>زاوية العشاء <input id="s-isha" type="number" step="0.1" dir="ltr"></label>
+      <label class="chk"><input id="s-hanafi" type="checkbox"> العصر بالمذهب الحنفي</label>
+    </div>
+    <div class="row" id="s-adj"></div>
+    <div class="row">
+      <label>تعديل التاريخ الهجري (أيام) <input id="s-hoff" type="number" min="-2" max="2" dir="ltr"></label>
+    </div>
+    <h3>الأذان</h3>
+    <div class="row">
+      <label class="chk"><input id="s-adhan" type="checkbox"> تفعيل الأذان</label>
+      <label class="chk"><input id="s-notify" type="checkbox"> إشعار سطح المكتب</label>
+    </div>
+    <div class="row">
+      <label class="wide">أذان الصلوات (ملف على جهازك أو رابط) <input id="s-src" dir="ltr" placeholder="اضغط «اختيار ملف»"></label>
+      <button id="s-pick" class="primary">اختيار ملف</button>
+      <button id="s-test">تجربة</button>
+    </div>
+    <div class="row">
+      <label class="wide">أذان الفجر (اختياري) <input id="s-srcf" dir="ltr" placeholder="لو فاضي يُستخدم نفس الأذان"></label>
+      <button id="s-pickf">اختيار ملف</button>
+      <button id="s-testf">تجربة</button>
+    </div>
+    <div class="row">
+      <label>مستوى الصوت <input id="s-vol" type="range" min="10" max="100" step="5"></label>
+      <label class="wide">تحميل من رابط <input id="s-url" dir="ltr" placeholder="https://.../adhan.mp3"></label>
+      <button id="s-dl">تحميل واستخدام</button>
+      <button id="s-teststop">إيقاف الصوت</button>
+    </div>
+    <h3>القراءة</h3>
+    <div class="row">
+      <label>القارئ <select id="s-reciter"></select></label>
+      <label>الثيم <select id="s-theme"><option value="night">ليلي</option><option value="paper">ورقي</option></select></label>
+      <label>حجم الخط <input id="s-fs" type="number" min="18" max="72"></label>
+    </div>
+    <button id="s-save" class="primary">حفظ الإعدادات</button>
+    <span id="s-msg" class="msg"></span>
+  </form>
+</section>
+</main>
+
+<div id="toast" class="toast" hidden></div>
+<script src="main.js"></script>
+</body>
+</html>

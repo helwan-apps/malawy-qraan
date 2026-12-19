@@ -1,0 +1,9 @@
+[Unit]
+Description=Malawy Qraan - adhan and prayer notifications
+
+[Service]
+ExecStart=/usr/bin/malawy-qraan --daemon
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

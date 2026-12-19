@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=ملاوي قرآن
+Name[en]=Malawy Qraan
+Comment=Quran, prayer times, adhan, Hijri calendar and Quran radio
+Exec=malawy-qraan
+Icon=malawy-qraan
+Type=Application
+Categories=Education;Utility;
