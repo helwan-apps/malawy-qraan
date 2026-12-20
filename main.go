@@ -1,32 +1,26 @@
 package main
 
 import (
-	"context"
 	"embed"
 	"log"
 	"os"
-	"os/signal"
-	"syscall"
 	_ "time/tzdata" // time zones work even without system zoneinfo
-
-	"malawy-qraan/internal/adhan"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 	"github.com/wailsapp/wails/v2/pkg/options/linux"
+	wr "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 //go:embed all:frontend
 var assets embed.FS
 
 func main() {
-	// Headless mode for systemd: adhan + notifications only, no window.
+	// Background mode: tray icon + automatic adhan, no window.
 	for _, a := range os.Args[1:] {
 		if a == "--daemon" {
-			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-			defer stop()
-			adhan.Run(ctx, nil)
+			runDaemon()
 			return
 		}
 	}
@@ -45,6 +39,15 @@ func main() {
 		OnStartup:        app.startup,
 		OnShutdown:       app.shutdown,
 		Bind:             []interface{}{app},
+		SingleInstanceLock: &options.SingleInstanceLock{
+			UniqueId: "org.malawy.qraan",
+			OnSecondInstanceLaunch: func(_ options.SecondInstanceData) {
+				if app.ctx != nil {
+					wr.WindowUnminimise(app.ctx)
+					wr.WindowShow(app.ctx)
+				}
+			},
+		},
 		Linux: &linux.Options{
 			ProgramName: "malawy-qraan",
 		},

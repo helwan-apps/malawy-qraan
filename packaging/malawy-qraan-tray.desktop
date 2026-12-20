@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=ملاوي قرآن (الأذان والأيقونة)
+Name[en]=Malawy Qraan (adhan tray)
+Comment=Automatic adhan and tray icon
+Exec=malawy-qraan --daemon
+Icon=malawy-qraan
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"encoding/csv"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +31,7 @@ type App struct {
 	st     config.State
 	q      *quran.Store
 	player *radio.Player
+	sleep  *time.Timer
 }
 
 func NewApp() *App { return &App{q: quran.New(), player: &radio.Player{}} }
@@ -38,7 +41,7 @@ func (a *App) startup(ctx context.Context) {
 	a.cfg = config.Load()
 	a.st = config.LoadState()
 	_ = a.q.Load()
-	go adhan.Run(ctx, func(key, name string) { wr.EventsEmit(ctx, "adhan", name) })
+	go ensureDaemon() // the tray daemon fires the adhan, even when this window is closed
 }
 
 func (a *App) shutdown(ctx context.Context) { a.player.Stop() }
@@ -417,3 +420,261 @@ func (a *App) StopAdhan() { adhan.StopAdhan() }
 func (a *App) Cities() []geo.City          { return geo.Cities }
 func (a *App) Methods() []prayer.Method    { return prayer.Methods }
 func (a *App) SystemTimezone() string      { return time.Local.String() }
+
+// ---------- Tafsir and translations ----------
+
+type EditionInfo struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Kind      string `json:"kind"`
+	Installed bool   `json:"installed"`
+}
+
+func (a *App) Editions() []EditionInfo {
+	var out []EditionInfo
+	for _, e := range quran.Editions {
+		out = append(out, EditionInfo{e.ID, e.Name, e.Kind, a.q.EditionInstalled(e.ID)})
+	}
+	return out
+}
+
+func (a *App) DownloadEdition(id string) error {
+	ctx, cancel := context.WithTimeout(a.ctx, 2*time.Minute)
+	defer cancel()
+	return a.q.DownloadEdition(ctx, id)
+}
+
+func (a *App) AyahExtra(id string, surah, ayah int) string { return a.q.EditionText(id, surah, ayah) }
+
+// ---------- Daily wird, khatma and tasbih ----------
+
+type WirdStatus struct {
+	Goal         int `json:"goal"`
+	Today        int `json:"today"`
+	Streak       int `json:"streak"`
+	Read         int `json:"read"`
+	Total        int `json:"total"`
+	Khatmas      int `json:"khatmas"`
+	NextPage     int `json:"nextPage"`
+	DaysToFinish int `json:"daysToFinish"`
+}
+
+const dayKey = "2006-01-02"
+
+func sortedKeys(m map[int]bool) []int {
+	out := make([]int, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Ints(out)
+	return out
+}
+
+func (a *App) Wird() WirdStatus {
+	loc := a.config().Location()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := time.Now().In(loc)
+	goal := a.st.Goal
+	if goal <= 0 {
+		goal = 5
+	}
+	s := WirdStatus{Goal: goal, Today: len(a.st.Daily[now.Format(dayKey)]), Read: len(a.st.Read), Total: 604, Khatmas: a.st.Khatmas}
+	d := now
+	if s.Today == 0 {
+		d = d.AddDate(0, 0, -1) // today is not over yet, so the streak continues from yesterday
+	}
+	for len(a.st.Daily[d.Format(dayKey)]) > 0 {
+		s.Streak++
+		d = d.AddDate(0, 0, -1)
+	}
+	read := map[int]bool{}
+	for _, p := range a.st.Read {
+		read[p] = true
+	}
+	s.NextPage = 1
+	for p := 1; p <= 604; p++ {
+		if !read[p] {
+			s.NextPage = p
+			break
+		}
+	}
+	s.DaysToFinish = (604 - s.Read + goal - 1) / goal
+	return s
+}
+
+// MarkPages records pages from..to as read today and in the current khatma.
+func (a *App) MarkPages(from, to int) WirdStatus {
+	if from < 1 {
+		from = 1
+	}
+	if to > 604 {
+		to = 604
+	}
+	if to < from {
+		to = from
+	}
+	key := time.Now().In(a.config().Location()).Format(dayKey)
+	a.mu.Lock()
+	read := map[int]bool{}
+	for _, p := range a.st.Read {
+		read[p] = true
+	}
+	today := map[int]bool{}
+	for _, p := range a.st.Daily[key] {
+		today[p] = true
+	}
+	for p := from; p <= to; p++ {
+		read[p] = true
+		today[p] = true
+	}
+	if len(read) >= 604 {
+		a.st.Khatmas++
+		read = map[int]bool{}
+	}
+	if a.st.Daily == nil {
+		a.st.Daily = map[string][]int{}
+	}
+	a.st.Read = sortedKeys(read)
+	a.st.Daily[key] = sortedKeys(today)
+	if len(a.st.Daily) > 400 { // keep the file small: drop the oldest days
+		keys := make([]string, 0, len(a.st.Daily))
+		for k := range a.st.Daily {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys[:len(keys)-365] {
+			delete(a.st.Daily, k)
+		}
+	}
+	_ = a.st.Save()
+	a.mu.Unlock()
+	return a.Wird()
+}
+
+func (a *App) SetWirdGoal(pages int) WirdStatus {
+	if pages < 1 {
+		pages = 1
+	}
+	if pages > 604 {
+		pages = 604
+	}
+	a.mu.Lock()
+	a.st.Goal = pages
+	_ = a.st.Save()
+	a.mu.Unlock()
+	return a.Wird()
+}
+
+// SetKhatmaDays sets the daily goal so that one khatma takes `days` days.
+func (a *App) SetKhatmaDays(days int) WirdStatus {
+	if days < 1 {
+		days = 1
+	}
+	return a.SetWirdGoal((604 + days - 1) / days)
+}
+
+func (a *App) GetTasbih() map[string]int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := map[string]int{}
+	for k, v := range a.st.Tasbih {
+		out[k] = v
+	}
+	return out
+}
+
+func (a *App) SetTasbih(name string, n int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.st.Tasbih == nil {
+		a.st.Tasbih = map[string]int{}
+	}
+	a.st.Tasbih[name] = n
+	_ = a.st.Save()
+}
+
+// ---------- Memorisation (repeat), sleep timer, export ----------
+
+// PlayRepeat plays ayahs from..to of a surah `times` times in a row (to = 0 means to the end).
+func (a *App) PlayRepeat(surah, from, to, times int) error {
+	info, ok := a.q.Info(surah)
+	if !ok {
+		return fmt.Errorf("القرآن غير محمّل بعد")
+	}
+	if to <= 0 || to > info.Count {
+		to = info.Count
+	}
+	if from < 1 || from > to {
+		from = 1
+	}
+	if times < 1 {
+		times = 1
+	}
+	if times > 50 {
+		times = 50
+	}
+	rec := a.config().Reciter
+	var urls []string
+	for t := 0; t < times; t++ {
+		for i := from; i <= to; i++ {
+			urls = append(urls, radio.AyahURL(rec, surah, i))
+		}
+	}
+	if len(urls) > 500 {
+		urls = urls[:500]
+	}
+	return a.player.Play(fmt.Sprintf("%s — تكرار الآية %d", info.Name, from), urls...)
+}
+
+// SleepTimer stops playback after the given minutes (0 cancels).
+func (a *App) SleepTimer(minutes int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.sleep != nil {
+		a.sleep.Stop()
+		a.sleep = nil
+	}
+	if minutes > 0 {
+		a.sleep = time.AfterFunc(time.Duration(minutes)*time.Minute, func() { a.player.Stop() })
+	}
+}
+
+// ExportMonth saves a full month of prayer times as CSV (opens a save dialog).
+func (a *App) ExportMonth(year, month int) (string, error) {
+	if month < 1 || month > 12 {
+		return "", fmt.Errorf("شهر غير صحيح")
+	}
+	cfg := a.config()
+	path, err := wr.SaveFileDialog(a.ctx, wr.SaveDialogOptions{
+		Title:           "حفظ جدول المواقيت",
+		DefaultFilename: fmt.Sprintf("prayer-times-%d-%02d.csv", year, month),
+		Filters:         []wr.FileFilter{{DisplayName: "CSV", Pattern: "*.csv"}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	_, _ = f.WriteString("\xef\xbb\xbf") // BOM so spreadsheets read Arabic correctly
+	w := csv.NewWriter(f)
+	_ = w.Write([]string{"التاريخ", "الهجري", "الفجر", "الشروق", "الظهر", "العصر", "المغرب", "العشاء"})
+	p := cfg.PrayerParams()
+	first := time.Date(year, time.Month(month), 1, 12, 0, 0, 0, cfg.Location())
+	for d := first; d.Month() == first.Month(); d = d.AddDate(0, 0, 1) {
+		row := []string{d.Format(dayKey), hijriText(hijri.To(d, cfg.HijriOffset))}
+		for _, it := range prayer.Compute(d, p).All() {
+			if it.At.IsZero() {
+				row = append(row, "—")
+			} else {
+				row = append(row, it.At.Format("15:04"))
+			}
+		}
+		_ = w.Write(row)
+	}
+	w.Flush()
+	return path, w.Error()
+}

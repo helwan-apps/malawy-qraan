@@ -40,5 +40,6 @@ package() {
   install -Dm755 malawy-qraan "$pkgdir/usr/bin/malawy-qraan"
   install -Dm644 packaging/malawy-qraan.service "$pkgdir/usr/lib/systemd/user/malawy-qraan.service"
   install -Dm644 packaging/malawy-qraan.desktop "$pkgdir/usr/share/applications/malawy-qraan.desktop"
+  install -Dm644 packaging/malawy-qraan-tray.desktop "$pkgdir/etc/xdg/autostart/malawy-qraan-tray.desktop"
   install -Dm644 packaging/malawy-qraan.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/malawy-qraan.svg"
 }

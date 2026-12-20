@@ -42,9 +42,10 @@ type Store struct {
 	Surahs []Surah  `json:"surahs"`
 	Ayahs  [][]Ayah `json:"ayahs"`
 	norm   [][]string
+	ed     map[string][][]string
 }
 
-func New() *Store { return &Store{} }
+func New() *Store { return &Store{ed: map[string][][]string{}} }
 
 func dataPath() string { return filepath.Join(config.Dir(), "quran.json") }
 
@@ -254,4 +255,138 @@ func (s *Store) Info(n int) (Surah, bool) {
 		return Surah{}, false
 	}
 	return s.Surahs[n-1], true
+}
+
+// ---------- tafsir and translations (downloaded on demand) ----------
+
+type Edition struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+}
+
+var Editions = []Edition{
+	{"ar.muyassar", "التفسير الميسر", "tafsir"},
+	{"ar.jalalayn", "تفسير الجلالين", "tafsir"},
+	{"en.sahih", "English — Saheeh International", "translation"},
+	{"fr.hamidullah", "Français — Hamidullah", "translation"},
+	{"tr.diyanet", "Türkçe — Diyanet", "translation"},
+	{"ur.jalandhry", "اردو — جالندھری", "translation"},
+	{"id.indonesian", "Indonesia — Bahasa Indonesia", "translation"},
+	{"es.cortes", "Español — Cortés", "translation"},
+	{"de.aburida", "Deutsch — Abu Rida", "translation"},
+	{"ru.kuliev", "Русский — Кулиев", "translation"},
+}
+
+func validEdition(id string) bool {
+	for _, e := range Editions {
+		if e.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func editionPath(id string) string { return filepath.Join(config.Dir(), "edition-"+id+".json") }
+
+func (s *Store) EditionInstalled(id string) bool {
+	if !validEdition(id) {
+		return false
+	}
+	_, err := os.Stat(editionPath(id))
+	return err == nil
+}
+
+func (s *Store) DownloadEdition(ctx context.Context, id string) error {
+	if !validEdition(id) {
+		return errors.New("نسخة غير معروفة")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.alquran.cloud/v1/quran/"+id, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := (&http.Client{Timeout: 90 * time.Second}).Do(req)
+	if err != nil {
+		return fmt.Errorf("تعذّر الاتصال بالمصدر: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("المصدر رجّع الحالة %d", resp.StatusCode)
+	}
+	var r apiResp
+	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
+		return err
+	}
+	if len(r.Data.Surahs) != 114 {
+		return fmt.Errorf("عدد السور %d بدل 114", len(r.Data.Surahs))
+	}
+	out := make([][]string, 114)
+	total := 0
+	for i, sr := range r.Data.Surahs {
+		for _, a := range sr.Ayahs {
+			out[i] = append(out[i], a.Text)
+		}
+		total += len(sr.Ayahs)
+	}
+	if total != 6236 {
+		return fmt.Errorf("عدد الآيات %d بدل 6236", total)
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return err
+	}
+	tmp := editionPath(id) + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, editionPath(id)); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	delete(s.ed, id)
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *Store) EditionText(id string, surah, ayah int) string {
+	if !validEdition(id) {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ed == nil {
+		s.ed = map[string][][]string{}
+	}
+	t, ok := s.ed[id]
+	if !ok {
+		b, err := os.ReadFile(editionPath(id))
+		if err != nil || json.Unmarshal(b, &t) != nil {
+			return ""
+		}
+		s.ed[id] = t
+	}
+	if surah < 1 || surah > len(t) || ayah < 1 || ayah > len(t[surah-1]) {
+		return ""
+	}
+	return t[surah-1][ayah-1]
+}
+
+// AyahAt returns the i-th ayah of the whole Quran (0-based).
+func (s *Store) AyahAt(i int) (Ayah, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, list := range s.Ayahs {
+		if i < len(list) {
+			return list[i], true
+		}
+		i -= len(list)
+	}
+	return Ayah{}, false
+}
+
+func (s *Store) SurahName(n int) string {
+	if info, ok := s.Info(n); ok {
+		return strings.TrimPrefix(info.Name, "سورة ")
+	}
+	return ""
 }

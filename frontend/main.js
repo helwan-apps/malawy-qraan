@@ -7,13 +7,13 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const S = { cfg: null, surahs: [], cur: { surah: 1, ayah: 1 }, mode: 'surah', page: 1, sel: null, marks: [], day: null, cal: null, cities: [], methods: [], sub: 'surahs', found: [] };
 
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => t.hidden = true, 2600); }
-async function guard(p, msgEl) { try { return await p; } catch (e) { const m = String(e && e.message || e); if (msgEl) msgEl.textContent = m; else toast(m); return null; } }
+async function guard(p, msgEl) { try { const v = await p; return v === null ? true : v; } catch (e) { const m = String(e && e.message || e); if (msgEl) msgEl.textContent = m; else toast(m); return null; } }
 
 /* ---------- tabs ---------- */
 $$('.tab').forEach(b => b.onclick = () => {
   $$('.tab').forEach(x => x.classList.toggle('on', x === b));
   $$('.pane').forEach(p => p.classList.toggle('on', p.id === b.dataset.tab));
-  ({ prayer: loadPrayer, calendar: () => S.cal || calToday(), radio: loadRadio, settings: loadSettings })[b.dataset.tab]?.();
+  ({ wird: loadWird, prayer: loadPrayer, calendar: () => S.cal || calToday(), radio: loadRadio, settings: loadSettings })[b.dataset.tab]?.();
 });
 
 /* ---------- Quran ---------- */
@@ -51,6 +51,7 @@ function render(ayahs, focus) {
     }
     if (!p) { p = el('p'); p.style.margin = '0'; leaf.append(p); }
     const s = el('span', 'ay'); s.dataset.s = a.surah; s.dataset.n = a.n;
+    s.dataset.p = a.page;
     s.append(document.createTextNode(a.text + ' '));
     if (a.sajda) s.append(el('span', 'sajda', '۩ '));
     s.append(el('i', 'no', AR(a.n)));
@@ -60,6 +61,7 @@ function render(ayahs, focus) {
   $('#title').textContent = S.mode === 'page'
     ? `صفحة ${AR(S.page)} · الجزء ${AR(ayahs[0]?.juz || '')}`
     : `${surahName(S.cur.surah)} · الجزء ${AR(ayahs[0]?.juz || '')}`;
+  S.view = ayahs[0]?.page || 1;
   $('#mode').textContent = S.mode === 'page' ? 'عرض السورة' : 'عرض الصفحة';
   if (focus) { const t = $(`.ay[data-s="${focus.surah}"][data-n="${focus.ayah}"]`); if (t) { select(t); t.scrollIntoView({ block: 'center' }); } }
   else box.scrollTop = 0;
@@ -79,12 +81,13 @@ async function openPage(p) {
 }
 function select(node) {
   $$('.ay.sel').forEach(x => x.classList.remove('sel'));
-  node.classList.add('sel');
+  node.classList.add('sel', 'rev');
   S.sel = { surah: +node.dataset.s, ayah: +node.dataset.n };
   S.cur = { ...S.sel };
   $('#asel').textContent = `${surahName(S.sel.surah)} : ${AR(S.sel.ayah)}`;
   $('#actions').hidden = false;
   api().SetLastRead(S.sel.surah, S.sel.ayah);
+  if (!$('#extra').hidden) showExtra();
 }
 $('#text').addEventListener('click', e => { const t = e.target.closest('.ay'); if (t) select(t); });
 $('#prev').onclick = () => S.mode === 'page' ? openPage(S.page - 1) : openSurah(Math.max(1, S.cur.surah - 1));
@@ -99,6 +102,31 @@ $('#fsp').onclick = () => setFont(S.cfg.fontSize + 2);
 $('#a-play').onclick = () => S.sel && guard(api().PlayRecitation(S.sel.surah, S.sel.ayah, S.sel.ayah));
 $('#a-from').onclick = () => S.sel && guard(api().PlayRecitation(S.sel.surah, S.sel.ayah, 0));
 $('#a-stop').onclick = () => api().StopAudio();
+$('#a-rep').onclick = () => S.sel && guard(api().PlayRepeat(S.sel.surah, S.sel.ayah, S.sel.ayah, +$('#a-times').value));
+$('#hifz').onclick = () => { const on = $('#text').classList.toggle('hifz'); $('#hifz').textContent = on ? 'إظهار الآيات' : 'وضع الحفظ'; $$('.ay.rev').forEach(x => x.classList.remove('rev')); if (on) toast('اضغط على الآية لإظهارها'); };
+$('#b-done').onclick = async () => {
+  const n = $('.ay.sel'); const p = n ? +n.dataset.p : S.view;
+  renderWird(await api().MarkPages(p, p)); toast(`تم تسجيل صفحة ${AR(p)} في وردك`);
+};
+
+/* tafsir and translations */
+$('#a-extra').onclick = async () => {
+  if (!S.editions) S.editions = await api().Editions();
+  const sel = $('#ex-ed'); if (!sel.options.length) S.editions.forEach(e => sel.add(new Option((e.kind === 'tafsir' ? 'تفسير: ' : 'ترجمة: ') + e.name, e.id)));
+  $('#extra').hidden = !$('#extra').hidden; if (!$('#extra').hidden) showExtra();
+};
+$('#ex-ed').onchange = showExtra;
+async function showExtra() {
+  if (!S.sel) return;
+  const id = $('#ex-ed').value, ed = S.editions.find(e => e.id === id), t = $('#ex-text'); t.textContent = '';
+  if (!ed.installed) {
+    const b = el('button', 'primary', `تحميل «${ed.name}» (مرة واحدة)`);
+    b.onclick = async () => { b.disabled = true; b.textContent = 'جاري التحميل…'; if (await guard(api().DownloadEdition(id)) !== null) { S.editions = await api().Editions(); showExtra(); } else { b.disabled = false; b.textContent = 'أعد المحاولة'; } };
+    t.append(b); return;
+  }
+  t.dir = /^(ar|ur)\./.test(id) ? 'rtl' : 'ltr';
+  t.textContent = (await api().AyahExtra(id, S.sel.surah, S.sel.ayah)) || 'لا يوجد نص لهذه الآية';
+}
 $('#a-bm').onclick = async () => {
   if (!S.sel) return;
   const added = await api().ToggleBookmark(S.sel.surah, S.sel.ayah);
@@ -276,6 +304,7 @@ async function loadSettings() {
   $('#s-method').value = c.method || 'mwl'; syncAngles();
   if (c.method === 'custom') { $('#s-fajr').value = c.fajrAngle; $('#s-isha').value = c.ishaAngle; }
   $('#s-hanafi').checked = !!c.hanafi; $('#s-hoff').value = c.hijriOffset || 0;
+  $('#s-pre').value = String(c.preReminderMin ?? 10); $('#s-kahf').checked = !!c.fridayKahf; $('#s-fast').checked = !!c.fastingReminder; $('#s-ayah').checked = !!c.dailyAyah;
   $('#s-adhan').checked = c.adhanEnabled; $('#s-notify').checked = c.notify; $('#s-src').value = c.adhanSource || ''; $('#s-srcf').value = c.adhanFajrSource || ''; $('#s-vol').value = c.adhanVolume || 80;
   $('#s-reciter').value = c.reciter; $('#s-theme').value = c.theme; $('#s-fs').value = c.fontSize;
   ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'].forEach(k => $('#s-adj-' + k).value = (c.adjust || {})[k] || 0);
@@ -291,6 +320,7 @@ $('#s-save').onclick = async () => {
     country: country === OTHER ? 'أخرى' : country, city: $('#s-cityname').value.trim() || 'موقعي', lat, lon, timezone: tz,
     method: $('#s-method').value, hanafi: $('#s-hanafi').checked, hijriOffset: +$('#s-hoff').value || 0,
     adhanEnabled: $('#s-adhan').checked, notify: $('#s-notify').checked, adhanSource: $('#s-src').value.trim(), adhanFajrSource: $('#s-srcf').value.trim(), adhanVolume: +$('#s-vol').value || 80,
+    preReminderMin: +$('#s-pre').value, fridayKahf: $('#s-kahf').checked, fastingReminder: $('#s-fast').checked, dailyAyah: $('#s-ayah').checked,
     reciter: $('#s-reciter').value, theme: $('#s-theme').value, fontSize: +$('#s-fs').value || 30,
   });
   if (c.method === 'custom') { c.fajrAngle = +$('#s-fajr').value || 18; c.ishaAngle = +$('#s-isha').value || 17; }
@@ -312,6 +342,64 @@ $('#s-dl').onclick = async () => {
 };
 $('#s-teststop').onclick = () => api().StopAdhan();
 function applyTheme() { document.documentElement.dataset.theme = S.cfg.theme || 'night'; document.documentElement.style.setProperty('--fs', (S.cfg.fontSize || 30) + 'px'); }
+
+/* ---------- Wird & tasbih ---------- */
+const DHIKR = ['سبحان الله', 'الحمد لله', 'الله أكبر', 'لا إله إلا الله', 'أستغفر الله', 'اللهم صلِّ على محمد'];
+let W = null, TS = {};
+function renderWird(w) {
+  W = w;
+  $('#w-today').textContent = AR(w.today); $('#w-goal').textContent = AR(w.goal); $('#w-streak').textContent = AR(w.streak);
+  $('#w-read').textContent = AR(w.read); $('#w-khatmas').textContent = AR(w.khatmas);
+  $('#w-bar').style.width = (w.read / w.total * 100) + '%';
+  $('#w-hint').textContent = w.today >= w.goal ? 'أتممت وردك اليوم، تقبّل الله منك.' : `باقي ${AR(w.goal - w.today)} صفحة على وردك اليوم. وبهذا المعدل تنتهي الختمة خلال ${AR(w.daysToFinish)} يومًا.`;
+}
+async function loadWird() {
+  renderWird(await api().Wird());
+  if (!$('#t-name').options.length) { DHIKR.forEach(d => $('#t-name').add(new Option(d, d))); TS = (await api().GetTasbih()) || {}; }
+  showTasbih();
+}
+function showTasbih() {
+  const k = $('#t-name').value, t = +$('#t-target').value || 0;
+  $('#t-count').textContent = AR(TS[k] || 0); $('#t-of').textContent = t ? `الهدف ${AR(t)}` : '';
+}
+$('#t-name').onchange = showTasbih; $('#t-target').oninput = showTasbih;
+$('#t-btn').onclick = () => {
+  const k = $('#t-name').value, t = +$('#t-target').value || 0; TS[k] = (TS[k] || 0) + 1;
+  api().SetTasbih(k, TS[k]); showTasbih();
+  if (t && TS[k] % t === 0) toast(`ما شاء الله، أتممت ${AR(t)}`);
+};
+$('#t-reset').onclick = () => { const k = $('#t-name').value; TS[k] = 0; api().SetTasbih(k, 0); showTasbih(); };
+$('#w-setdays').onclick = async () => renderWird(await api().SetKhatmaDays(+$('#w-days').value || 30));
+$('#w-mark').onclick = async () => {
+  const f = +$('#w-from').value, t = +$('#w-to').value || f; if (!f) return toast('اكتب رقم الصفحة');
+  renderWird(await api().MarkPages(f, t)); toast('تم التسجيل');
+};
+$('#w-continue').onclick = () => { $$('.tab')[0].click(); openPage(W ? W.nextPage : 1); };
+
+/* sleep timer, export */
+$('#sl-go').onclick = async () => { await api().SleepTimer(+$('#sl-min').value); toast('سيتوقف الصوت بعد المدة المحددة'); };
+$('#sl-off').onclick = async () => { await api().SleepTimer(0); toast('تم إلغاء المؤقّت'); };
+$('#x-month').value = new Date().toISOString().slice(0, 7);
+$('#x-go').onclick = async () => {
+  const [y, m] = $('#x-month').value.split('-').map(Number); if (!y) return;
+  const p = await guard(api().ExportMonth(y, m)); if (p && p !== true) toast('تم حفظ الجدول');
+};
+
+/* keyboard shortcuts */
+document.addEventListener('keydown', e => {
+  const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement ? document.activeElement.tagName : '');
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); $$('.tab')[0].click(); $('#q').focus(); return; }
+  if ((e.ctrlKey || e.metaKey) && /^[1-6]$/.test(e.key)) { e.preventDefault(); const t = $$('.tab')[+e.key - 1]; if (t) t.click(); return; }
+  if (typing) return;
+  if ($('#quran').classList.contains('on')) {
+    if (e.key === 'ArrowLeft') $('#next').click();
+    else if (e.key === 'ArrowRight') $('#prev').click();
+    else if (e.key === '+' || e.key === '=') $('#fsp').click();
+    else if (e.key === '-') $('#fsm').click();
+    else if (e.key === 'Escape') { $('#actions').hidden = true; $('#extra').hidden = true; $$('.ay.sel').forEach(x => x.classList.remove('sel')); S.sel = null; }
+  }
+  if ($('#wird').classList.contains('on') && e.key === ' ') { e.preventDefault(); $('#t-btn').click(); }
+});
 
 /* ---------- boot ---------- */
 window.addEventListener('load', async () => {

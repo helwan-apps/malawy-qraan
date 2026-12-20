@@ -32,6 +32,10 @@ type Config struct {
 	AdhanSource  string         `json:"adhanSource"` // local file or URL, empty = notification only
 	AdhanFajrSource string      `json:"adhanFajrSource"` // optional separate Fajr adhan
 	AdhanVolume  int            `json:"adhanVolume"`  // 1-100
+	PreReminderMin  int         `json:"preReminderMin"` // 0 = off
+	FridayKahf      bool        `json:"fridayKahf"`
+	FastingReminder bool        `json:"fastingReminder"`
+	DailyAyah       bool        `json:"dailyAyah"`
 	Notify       bool           `json:"notify"`
 	Reciter      string         `json:"reciter"`
 	FontSize     int            `json:"fontSize"`
@@ -46,8 +50,13 @@ type Bookmark struct {
 }
 
 type State struct {
-	Bookmarks []Bookmark `json:"bookmarks"`
-	Last      Bookmark   `json:"last"`
+	Bookmarks []Bookmark       `json:"bookmarks"`
+	Last      Bookmark         `json:"last"`
+	Goal      int              `json:"goal"`    // pages per day
+	Read      []int            `json:"read"`    // pages read in the current khatma
+	Khatmas   int              `json:"khatmas"` // completed khatmas
+	Daily     map[string][]int `json:"daily"`   // date -> pages marked that day
+	Tasbih    map[string]int   `json:"tasbih"`
 }
 
 func Dir() string {
@@ -66,6 +75,7 @@ func Default() Config {
 		FajrAngle: 19.5, IshaAngle: 17.5,
 		Adjust:       map[string]int{},
 		AdhanEnabled: true, Notify: true, AdhanVolume: 80,
+		PreReminderMin: 10, FridayKahf: true, FastingReminder: true, DailyAyah: true,
 		Reciter: "Alafasy_128kbps", FontSize: 30, Theme: "night",
 		Stations: []Station{
 			{"cairo", "إذاعة القرآن الكريم من القاهرة", "https://stream.radiojar.com/8s5u5tpdtwzuv"},

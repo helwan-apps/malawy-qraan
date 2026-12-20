@@ -1,6 +1,6 @@
-// Package adhan schedules the call to prayer: desktop notification + audio.
-// Only one scheduler runs at a time (file lock), so the GUI and the systemd
-// daemon never double-fire.
+// Package adhan schedules the call to prayer and the reminders (pre-adhan, Friday Kahf,
+// fasting, ayah of the day). Only one scheduler runs at a time (file lock), so the tray
+// daemon and any other process never double-fire.
 package adhan
 
 import (
@@ -13,30 +13,41 @@ import (
 	"time"
 
 	"malawy-qraan/internal/config"
+	"malawy-qraan/internal/hijri"
 	"malawy-qraan/internal/prayer"
+	"malawy-qraan/internal/quran"
 	"malawy-qraan/internal/radio"
 )
 
 var player = &radio.Player{}
 
+func notify(cfg config.Config, title, body string) {
+	if cfg.Notify {
+		_ = exec.Command("notify-send", "-a", "ملاوي قرآن", title, body).Start()
+	}
+}
+
 // Fire notifies and plays the adhan (used by the scheduler and the test button).
 func Fire(cfg config.Config, key, name string) {
-	if cfg.Notify {
-		_ = exec.Command("notify-send", "-a", "ملاوي قرآن", "حان الآن موعد أذان "+name, "حيّ على الصلاة").Start()
-	}
+	notify(cfg, "حان الآن موعد أذان "+name, "حيّ على الصلاة")
 	src := cfg.AdhanSource
 	if key == "fajr" && cfg.AdhanFajrSource != "" {
 		src = cfg.AdhanFajrSource
 	}
 	if src != "" {
-		player.Args = []string{fmt.Sprintf("--volume=%d", cfg.AdhanVolume)}
+		player.Args = []string{fmt.Sprintf("--volume=%d", cfg.AdhanVolume), "--title=malawy-adhan-audio"}
 		_ = player.Play("الأذان", src)
 	}
 }
 
-func StopAdhan() { player.Stop() }
+// StopAdhan stops the adhan, including one started by the background daemon.
+func StopAdhan() {
+	player.Stop()
+	_ = exec.Command("pkill", "-f", "malawy-adhan-audio").Run()
+}
 
-func acquireLock() (*os.File, error) {
+// Lock takes the single-scheduler lock; keep the file open for as long as you run.
+func Lock() (*os.File, error) {
 	f, err := os.OpenFile(filepath.Join(config.Dir(), "adhan.lock"), os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
 		return nil, err
@@ -48,39 +59,74 @@ func acquireLock() (*os.File, error) {
 	return f, nil
 }
 
-// Run blocks until ctx is cancelled. It returns immediately if another scheduler holds the lock.
-func Run(ctx context.Context, onFire func(key, name string)) {
-	lock, err := acquireLock()
+// Running reports whether a daemon already holds the lock.
+func Running() bool {
+	f, err := Lock()
 	if err != nil {
-		return
+		return true
 	}
-	defer lock.Close()
+	f.Close()
+	return false
+}
 
+// Run blocks until ctx is cancelled. The caller must already hold Lock().
+func Run(ctx context.Context, onFire func(key, name string)) {
+	q := quran.New()
+	_ = q.Load()
 	fired := map[string]bool{}
+	lastDay := ""
 	tick := time.NewTicker(15 * time.Second)
 	defer tick.Stop()
 	for {
 		cfg := config.Load()
-		if cfg.AdhanEnabled {
-			now := time.Now().In(cfg.Location())
-			for _, it := range prayer.Compute(now, cfg.PrayerParams()).Prayers() {
-				if it.At.IsZero() || now.Before(it.At) || now.Sub(it.At) > 2*time.Minute {
-					continue
-				}
-				k := it.At.Format("2006-01-02") + it.Key
-				if fired[k] {
-					continue
-				}
-				fired[k] = true
-				if len(fired) > 40 {
-					fired = map[string]bool{k: true}
-				}
+		now := time.Now().In(cfg.Location())
+		if d := now.Format("2006-01-02"); d != lastDay {
+			fired, lastDay = map[string]bool{}, d
+		}
+		once := func(k string) bool {
+			if fired[k] {
+				return false
+			}
+			fired[k] = true
+			return true
+		}
+		due := func(at time.Time) bool {
+			return !at.IsZero() && !now.Before(at) && now.Sub(at) < 2*time.Minute
+		}
+		times := prayer.Compute(now, cfg.PrayerParams())
+
+		for _, it := range times.Prayers() {
+			if cfg.AdhanEnabled && due(it.At) && once("adhan-"+it.Key) {
 				Fire(cfg, it.Key, it.Name)
 				if onFire != nil {
 					onFire(it.Key, it.Name)
 				}
 			}
+			if m := cfg.PreReminderMin; m > 0 && due(it.At.Add(-time.Duration(m)*time.Minute)) && once("pre-"+it.Key) {
+				notify(cfg, fmt.Sprintf("باقي %d دقيقة على أذان %s", m, it.Name), "")
+			}
 		}
+
+		if due(times.Sunrise) {
+			if cfg.FridayKahf && now.Weekday() == time.Friday && once("kahf") {
+				notify(cfg, "جمعة مباركة", "لا تنسَ قراءة سورة الكهف والإكثار من الصلاة على النبي ﷺ")
+			}
+			if cfg.DailyAyah && once("ayah") {
+				if !q.Ready() {
+					_ = q.Load()
+				}
+				if a, ok := q.AyahAt((now.YearDay()*997 + now.Year()*31) % 6236); ok {
+					notify(cfg, fmt.Sprintf("آية اليوم — %s : %d", q.SurahName(a.Surah), a.N), a.Text)
+				}
+			}
+		}
+		if cfg.FastingReminder && due(times.Isha) && once("fast") {
+			tom := now.AddDate(0, 0, 1)
+			if note := hijri.FastingNote(tom.Weekday(), hijri.To(tom, cfg.HijriOffset)); note != "" {
+				notify(cfg, "تذكير بالصيام", note)
+			}
+		}
+
 		select {
 		case <-ctx.Done():
 			return

@@ -10,6 +10,7 @@
 <nav class="rail" aria-label="التنقل">
   <div class="brand">ملاوي<br>قرآن</div>
   <button class="tab on" data-tab="quran">المصحف</button>
+  <button class="tab" data-tab="wird">الورد</button>
   <button class="tab" data-tab="prayer">المواقيت</button>
   <button class="tab" data-tab="calendar">التقويم</button>
   <button class="tab" data-tab="radio">الراديو</button>
@@ -33,17 +34,26 @@
         <button id="prev" title="السابق">‹ السابق</button>
         <button id="next" title="التالي">التالي ›</button>
         <button id="mode" title="تبديل العرض">عرض الصفحة</button>
+        <button id="hifz" title="إخفاء الآيات للحفظ">وضع الحفظ</button>
+        <button id="b-done" title="تسجيل الصفحة في الورد">✓ أتممت الصفحة</button>
         <button id="fsm" title="تصغير الخط">أ−</button>
         <button id="fsp" title="تكبير الخط">أ+</button>
       </div>
     </header>
     <article id="text" class="mushaf" tabindex="0"></article>
+    <div id="extra" class="extra" hidden>
+      <select id="ex-ed" aria-label="التفسير أو الترجمة"></select>
+      <div id="ex-text"></div>
+    </div>
     <div id="actions" class="actions" hidden>
       <span id="asel"></span>
       <button id="a-play">تشغيل الآية</button>
       <button id="a-from">تشغيل من هنا</button>
       <button id="a-bm">إشارة</button>
       <button id="a-copy">نسخ</button>
+      <button id="a-extra">تفسير وترجمة</button>
+      <select id="a-times" aria-label="عدد التكرار"><option value="3">×٣</option><option value="5">×٥</option><option value="10" selected>×١٠</option><option value="20">×٢٠</option></select>
+      <button id="a-rep">كرّر الآية</button>
       <button id="a-stop">إيقاف</button>
     </div>
   </div>
@@ -58,6 +68,40 @@
     </div>
     <ul id="list"></ul>
   </aside>
+</section>
+
+<!-- الورد والمسبحة -->
+<section id="wird" class="pane">
+  <h3 class="first">الورد اليومي والختمة</h3>
+  <div class="stats">
+    <div class="stat"><b id="w-today">٠</b><span>صفحات اليوم</span></div>
+    <div class="stat"><b id="w-goal">٠</b><span>هدف اليوم</span></div>
+    <div class="stat"><b id="w-streak">٠</b><span>أيام متتالية</span></div>
+    <div class="stat"><b id="w-read">٠</b><span>من ٦٠٤ صفحة</span></div>
+    <div class="stat"><b id="w-khatmas">٠</b><span>ختمات مكتملة</span></div>
+  </div>
+  <div class="bar-prog"><i id="w-bar"></i></div>
+  <p id="w-hint" class="muted"></p>
+  <div class="row">
+    <label>أريد ختمة في (يوم) <input id="w-days" type="number" min="1" max="365" value="30"></label>
+    <button id="w-setdays">احسب هدفي اليومي</button>
+    <button id="w-continue" class="primary">متابعة من أول صفحة لم أقرأها</button>
+  </div>
+  <div class="row">
+    <label>سجّل قراءتي من صفحة <input id="w-from" type="number" min="1" max="604"></label>
+    <label>إلى صفحة <input id="w-to" type="number" min="1" max="604"></label>
+    <button id="w-mark">تسجيل</button>
+  </div>
+  <p class="muted">في المصحف: اضغط «✓ أتممت الصفحة» لتسجيل الصفحة الحالية مباشرة.</p>
+
+  <h3>المسبحة</h3>
+  <div class="row">
+    <label>الذكر <select id="t-name"></select></label>
+    <label>الهدف <input id="t-target" type="number" min="1" max="10000" value="33"></label>
+    <button id="t-reset">تصفير</button>
+  </div>
+  <button id="t-btn" class="count-btn" aria-live="polite"><span id="t-count">٠</span><small id="t-of"></small></button>
+  <p class="muted">اضغط الزر أو مفتاح المسافة للعدّ، والعدّ يُحفظ لكل ذكر.</p>
 </section>
 
 <!-- المواقيت -->
@@ -86,6 +130,10 @@
       <text y="-40" x="0" class="n" text-anchor="middle">ش</text>
     </svg>
     <div><div class="muted">اتجاه القبلة</div><div class="big" id="q-deg"></div><div class="muted">بالدرجات من الشمال الحقيقي</div></div>
+  </div>
+  <div class="row export">
+    <label>تصدير جدول شهر كامل (CSV) <input type="month" id="x-month"></label>
+    <button id="x-go">تصدير</button>
   </div>
 </section>
 
@@ -134,6 +182,12 @@
     <button id="rc-play" class="primary">تشغيل</button>
   </div>
   <p id="r-msg" class="msg"></p>
+  <h3>مؤقّت النوم</h3>
+  <div class="row">
+    <select id="sl-min"><option value="15">١٥ دقيقة</option><option value="30" selected>٣٠ دقيقة</option><option value="60">ساعة</option><option value="90">ساعة ونصف</option></select>
+    <button id="sl-go">أوقف الصوت بعد المدة</button>
+    <button id="sl-off">إلغاء المؤقّت</button>
+  </div>
 </section>
 
 <!-- الإعدادات -->
@@ -183,6 +237,14 @@
       <button id="s-dl">تحميل واستخدام</button>
       <button id="s-teststop">إيقاف الصوت</button>
     </div>
+    <h3>التنبيهات</h3>
+    <div class="row">
+      <label>تنبيه قبل الأذان <select id="s-pre"><option value="0">بدون</option><option value="5">٥ دقائق</option><option value="10">١٠ دقائق</option><option value="15">١٥ دقيقة</option><option value="20">٢٠ دقيقة</option></select></label>
+      <label class="chk"><input id="s-kahf" type="checkbox"> تذكير سورة الكهف يوم الجمعة</label>
+      <label class="chk"><input id="s-fast" type="checkbox"> تذكير بالصيام (الاثنين والخميس والأيام البيض وعرفة وعاشوراء)</label>
+      <label class="chk"><input id="s-ayah" type="checkbox"> آية اليوم عند الشروق</label>
+    </div>
+    <p class="muted">هذه التنبيهات تصدر من أيقونة الصينية، فلازم تكون شغّالة.</p>
     <h3>القراءة</h3>
     <div class="row">
       <label>القارئ <select id="s-reciter"></select></label>

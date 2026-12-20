@@ -75,3 +75,26 @@ var events = map[[2]int]string{
 
 // Event returns the occasion for a Hijri month/day, or "".
 func Event(month, day int) string { return events[[2]int{month, day}] }
+
+// FastingNote returns a reminder for a (sunnah) fast on the day with weekday wd and Hijri date h, or "".
+func FastingNote(wd time.Weekday, h Date) string {
+	switch {
+	case h.Month == 9 && h.Day == 1:
+		return "غدًا أول أيام رمضان"
+	case h.Month == 9, h.Month == 10 && h.Day == 1, h.Month == 12 && h.Day >= 10:
+		return "" // Ramadan itself, Eid and the days of tashreeq
+	case h.Month == 12 && h.Day == 9:
+		return "غدًا يوم عرفة، يُستحب صيامه لغير الحاج"
+	case h.Month == 1 && h.Day == 9:
+		return "غدًا تاسوعاء، يُستحب صيامه مع عاشوراء"
+	case h.Month == 1 && h.Day == 10:
+		return "غدًا يوم عاشوراء، يُستحب صيامه"
+	case h.Day >= 13 && h.Day <= 15:
+		return "غدًا من الأيام البيض، يُستحب صيامها"
+	case wd == time.Monday:
+		return "غدًا الاثنين، يُستحب صيامه"
+	case wd == time.Thursday:
+		return "غدًا الخميس، يُستحب صيامه"
+	}
+	return ""
+}

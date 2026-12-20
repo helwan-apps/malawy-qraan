@@ -131,3 +131,19 @@ output { color:var(--gold); font-weight:700; }
 .toast { position:fixed; bottom:26px; inset-inline-start:50%; transform:translateX(50%); background:var(--gold); color:var(--on-gold); padding:.65em 1.3em; border-radius:10px; font-weight:700; z-index:9; box-shadow:0 6px 24px rgba(0,0,0,.4); }
 @media (max-width:900px) { .index { width:250px; } body { grid-template-columns:76px 1fr; } .count { font-size:2.2rem; } }
 @media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
+
+/* ---- features ---- */
+h3.first { margin-top:0; }
+.stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; }
+.stat { display:flex; flex-direction:column; align-items:center; gap:4px; padding:16px 8px; border:1px solid var(--line); border-radius:10px; background:var(--surface); }
+.stat b { font-size:1.9rem; color:var(--gold); }
+.stat span { color:var(--muted); font-size:.85em; text-align:center; }
+.bar-prog { height:10px; border-radius:6px; border:1px solid var(--line); background:var(--surface); margin:16px 0 6px; overflow:hidden; }
+.bar-prog i { display:block; height:100%; width:0; background:var(--gold); transition:width .4s; }
+.count-btn { display:flex; flex-direction:column; align-items:center; justify-content:center; width:200px; height:200px; margin:10px auto; border-radius:50%; border:2px solid var(--gold); outline:1px solid var(--line); outline-offset:7px; background:var(--surface); font-size:3.6rem; font-weight:700; color:var(--gold); }
+.count-btn:active { background:var(--gold); color:var(--on-gold); }
+.count-btn small { font-size:.9rem; font-weight:400; color:var(--muted); }
+.extra { position:absolute; inset-inline:22px; bottom:78px; max-width:860px; margin-inline:auto; max-height:34vh; overflow:auto; background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:12px 16px; box-shadow:0 6px 24px rgba(0,0,0,.35); }
+#ex-text { margin-top:10px; font-size:1.05rem; line-height:2; }
+.hifz .ay:not(.rev) { filter:blur(8px); }
+.export { margin-top:22px; }
