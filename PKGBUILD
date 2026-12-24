@@ -2,20 +2,20 @@
 # Go modules (and go.sum) are fetched automatically during prepare().
 pkgname=malawy-qraan
 pkgver=1.0.0
-pkgrel=1
+pkgrel=2
 pkgdesc='Quran reader, prayer times for any country, adhan, Hijri calendar and Quran radio'
 arch=('x86_64' 'aarch64')
 url='https://github.com/CHANGE-ME/malawy-qraan'
 license=('MIT')
 depends=('webkit2gtk-4.1' 'gtk3' 'mpv' 'libnotify')
 makedepends=('go' 'gcc' 'pkgconf')
-optdepends=('noto-fonts: Arabic UI font' 'ttf-amiri: Quranic font (AUR/other repos)' 'ttf-scheherazade-new: Quranic font alternative')
+optdepends=('noto-fonts: Arabic UI font' 'ttf-amiri: Quranic font (AUR/other repos)' 'ttf-scheherazade-new: Quranic font alternative' 'pipewire: voice recording (pw-record)' 'ffmpeg: visual comparison with the reciter')
 options=('!lto')
 
 prepare() {
   rm -rf "$srcdir/build"; mkdir -p "$srcdir/build"
   cd "$startdir"
-  cp -r main.go app.go tray.go go.mod wails.json frontend internal packaging "$srcdir/build/"
+  cp -r ./*.go go.mod wails.json frontend internal packaging "$srcdir/build/"
   [ -f go.sum ] && cp go.sum "$srcdir/build/"
   cd "$srcdir/build"
   export GOPATH="$srcdir/gopath"

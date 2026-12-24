@@ -25,26 +25,44 @@ import (
 )
 
 type App struct {
-	ctx    context.Context
-	mu     sync.Mutex
-	cfg    config.Config
-	st     config.State
-	q      *quran.Store
-	player *radio.Player
-	sleep  *time.Timer
+	ctx      context.Context
+	mu       sync.Mutex
+	cfg      config.Config
+	st       config.State
+	q        *quran.Store
+	player   *radio.Player
+	sleep    *time.Timer
+	hmu      sync.Mutex // guards hd (memorisation data)
+	hd       *hifzData
+	rec      *recorder
+	pmu      sync.Mutex // guards the playing-ayah map below
+	playMeta []playItem // what each position of the current playlist means
+	playRiw  string
+	ajmu     sync.Mutex // offline audio download
+	abusy    bool
+	acancel  context.CancelFunc
 }
 
 func NewApp() *App { return &App{q: quran.New(), player: &radio.Player{}} }
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	a.player.OnIndex = a.onPlayIndex
 	a.cfg = config.Load()
 	a.st = config.LoadState()
 	_ = a.q.Load()
 	go ensureDaemon() // the tray daemon fires the adhan, even when this window is closed
+	if a.cfg.SyncDir != "" {
+		go func() { _, _ = a.SyncNow() }()
+	}
 }
 
-func (a *App) shutdown(ctx context.Context) { a.player.Stop() }
+func (a *App) shutdown(ctx context.Context) {
+	a.player.Stop()
+	if a.config().SyncDir != "" {
+		_, _ = a.SyncNow()
+	}
+}
 
 func (a *App) config() config.Config {
 	a.mu.Lock()
@@ -62,32 +80,15 @@ func (a *App) DownloadQuran() error {
 	return a.q.Download(ctx)
 }
 
-func (a *App) Surahs() []quran.Surah     { return a.q.Surahs }
+func (a *App) Surahs() []quran.Surah       { return a.q.Surahs }
 func (a *App) GetSurah(n int) []quran.Ayah { return a.q.Surah(n) }
 func (a *App) GetPage(p int) []quran.Ayah  { return a.q.Page(p) }
 func (a *App) JuzStarts() []quran.Ayah     { return a.q.JuzStarts() }
-func (a *App) Search(q string) []quran.Ayah { return a.q.Search(q, 150) }
 
 func (a *App) Bookmarks() []config.Bookmark {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return append([]config.Bookmark(nil), a.st.Bookmarks...)
-}
-
-// ToggleBookmark returns true when the bookmark was added.
-func (a *App) ToggleBookmark(surah, ayah int) bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for i, b := range a.st.Bookmarks {
-		if b.Surah == surah && b.Ayah == ayah {
-			a.st.Bookmarks = append(a.st.Bookmarks[:i], a.st.Bookmarks[i+1:]...)
-			_ = a.st.Save()
-			return false
-		}
-	}
-	a.st.Bookmarks = append(a.st.Bookmarks, config.Bookmark{Surah: surah, Ayah: ayah, At: config.Now()})
-	_ = a.st.Save()
-	return true
 }
 
 func (a *App) LastRead() config.Bookmark {
@@ -261,7 +262,7 @@ func (a *App) StopAudio()                 { a.player.Stop() }
 func (a *App) PlayStation(id string) error {
 	for _, s := range a.config().Stations {
 		if s.ID == id {
-			return a.player.Play(s.Name, s.URL)
+			return a.playPlain(s.Name, s.URL)
 		}
 	}
 	return fmt.Errorf("محطة غير موجودة")
@@ -271,27 +272,7 @@ func (a *App) PlayURL(name, url string) error {
 	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
 		return fmt.Errorf("الرابط لازم يبدأ بـ http أو https")
 	}
-	return a.player.Play(name, url)
-}
-
-// PlayRecitation plays from (surah, fromAyah) to the end of the surah; toAyah = 0 means to the end.
-func (a *App) PlayRecitation(surah, fromAyah, toAyah int) error {
-	info, ok := a.q.Info(surah)
-	if !ok {
-		return fmt.Errorf("القرآن غير محمّل بعد")
-	}
-	if toAyah <= 0 || toAyah > info.Count {
-		toAyah = info.Count
-	}
-	if fromAyah < 1 || fromAyah > toAyah {
-		fromAyah = 1
-	}
-	rec := a.config().Reciter
-	var urls []string
-	for i := fromAyah; i <= toAyah; i++ {
-		urls = append(urls, radio.AyahURL(rec, surah, i))
-	}
-	return a.player.Play(fmt.Sprintf("%s — من الآية %d", info.Name, fromAyah), urls...)
+	return a.playPlain(name, url)
 }
 
 // ---------- Settings ----------
@@ -308,6 +289,7 @@ func (a *App) SaveConfig(c config.Config) error {
 	a.mu.Lock()
 	a.cfg = c
 	a.mu.Unlock()
+	hijri.SetMethod(c.HijriMethod)
 	return c.Save()
 }
 
@@ -417,9 +399,9 @@ func (a *App) StopAdhan() { adhan.StopAdhan() }
 
 // ---------- Locations ----------
 
-func (a *App) Cities() []geo.City          { return geo.Cities }
-func (a *App) Methods() []prayer.Method    { return prayer.Methods }
-func (a *App) SystemTimezone() string      { return time.Local.String() }
+func (a *App) Cities() []geo.City       { return geo.Cities }
+func (a *App) Methods() []prayer.Method { return prayer.Methods }
+func (a *App) SystemTimezone() string   { return time.Local.String() }
 
 // ---------- Tafsir and translations ----------
 
@@ -444,10 +426,7 @@ func (a *App) DownloadEdition(id string) error {
 	return a.q.DownloadEdition(ctx, id)
 }
 
-func (a *App) AyahExtra(id string, surah, ayah int) string { return a.q.EditionText(id, surah, ayah) }
-
-// ---------- Daily wird, khatma and tasbih ----------
-
+// WirdStatus is the daily Quran-reading progress returned to the frontend.
 type WirdStatus struct {
 	Goal         int `json:"goal"`
 	Today        int `json:"today"`
@@ -595,37 +574,6 @@ func (a *App) SetTasbih(name string, n int) {
 }
 
 // ---------- Memorisation (repeat), sleep timer, export ----------
-
-// PlayRepeat plays ayahs from..to of a surah `times` times in a row (to = 0 means to the end).
-func (a *App) PlayRepeat(surah, from, to, times int) error {
-	info, ok := a.q.Info(surah)
-	if !ok {
-		return fmt.Errorf("القرآن غير محمّل بعد")
-	}
-	if to <= 0 || to > info.Count {
-		to = info.Count
-	}
-	if from < 1 || from > to {
-		from = 1
-	}
-	if times < 1 {
-		times = 1
-	}
-	if times > 50 {
-		times = 50
-	}
-	rec := a.config().Reciter
-	var urls []string
-	for t := 0; t < times; t++ {
-		for i := from; i <= to; i++ {
-			urls = append(urls, radio.AyahURL(rec, surah, i))
-		}
-	}
-	if len(urls) > 500 {
-		urls = urls[:500]
-	}
-	return a.player.Play(fmt.Sprintf("%s — تكرار الآية %d", info.Name, from), urls...)
-}
 
 // SleepTimer stops playback after the given minutes (0 cancels).
 func (a *App) SleepTimer(minutes int) {

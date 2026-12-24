@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"malawy-qraan/internal/hijri"
 	"malawy-qraan/internal/prayer"
 )
 
@@ -28,6 +29,7 @@ type Config struct {
 	Hanafi       bool           `json:"hanafi"`
 	Adjust       map[string]int `json:"adjust"`
 	HijriOffset  int            `json:"hijriOffset"`
+	HijriMethod  string         `json:"hijriMethod"` // umalqura | tabular
 	AdhanEnabled bool           `json:"adhanEnabled"`
 	AdhanSource  string         `json:"adhanSource"` // local file or URL, empty = notification only
 	AdhanFajrSource string      `json:"adhanFajrSource"` // optional separate Fajr adhan
@@ -41,9 +43,29 @@ type Config struct {
 	FontSize     int            `json:"fontSize"`
 	Theme        string         `json:"theme"` // night | paper
 	Stations     []Station      `json:"stations"`
+	Riwaya       string         `json:"riwaya"`     // hafs | warsh | qalun
+	RiwayaReciters map[string]string `json:"riwayaReciters"` // reciter chosen per riwaya (Hafs uses Reciter)
+	Tajweed      bool           `json:"tajweed"`    // colour the tajweed rules
+	Lang         string         `json:"lang"`       // user interface language: ar | en
+	SetupDone    bool           `json:"setupDone"`  // the first-run guide was completed or skipped
+	SyncDir      string         `json:"syncDir"`    // folder kept in sync across devices (Syncthing, Nextcloud, ...)
+	AdhkarReminders  bool       `json:"adhkarReminders"`
+	RamadanReminders bool       `json:"ramadanReminders"`
+	ImsakMinutes int            `json:"imsakMinutes"` // imsak = fajr minus this
+	Fonts        map[string]string `json:"fonts"`   // riwaya id -> font file copied into the config folder
+	LineHeight   float64        `json:"lineHeight"` // reading comfort
+	PageWidth    int            `json:"pageWidth"`
+	Warm         bool           `json:"warm"`       // warm (blue-light) filter
+	ColorWaqf    bool           `json:"colorWaqf"`
+}
+
+type Note struct {
+	Text string `json:"text"`
+	At   int64  `json:"at"`
 }
 
 type Bookmark struct {
+	Riwaya string `json:"riwaya,omitempty"` // empty = Hafs
 	Surah int   `json:"surah"`
 	Ayah  int   `json:"ayah"`
 	At    int64 `json:"at"`
@@ -57,6 +79,15 @@ type State struct {
 	Khatmas   int              `json:"khatmas"` // completed khatmas
 	Daily     map[string][]int `json:"daily"`   // date -> pages marked that day
 	Tasbih    map[string]int   `json:"tasbih"`
+	Notes     map[string]Note  `json:"notes"` // "surah:ayah" (or "riwaya:surah:ayah") -> note
+	Adhkar    map[string]map[string]bool `json:"adhkar"` // date -> {morning, evening}
+	Fast      Fasting          `json:"fast"`
+}
+
+// Fasting tracks the fasts owed (qada) and the days fasted.
+type Fasting struct {
+	Owed int               `json:"owed"`
+	Log  map[string]string `json:"log"` // date -> ramadan | qada | sunnah
 }
 
 func Dir() string {
@@ -75,7 +106,9 @@ func Default() Config {
 		FajrAngle: 19.5, IshaAngle: 17.5,
 		Adjust:       map[string]int{},
 		AdhanEnabled: true, Notify: true, AdhanVolume: 80,
+		Riwaya: "hafs", HijriMethod: "umalqura", LineHeight: 2.4, PageWidth: 860, ColorWaqf: true,
 		PreReminderMin: 10, FridayKahf: true, FastingReminder: true, DailyAyah: true,
+		Lang: "ar", AdhkarReminders: true, RamadanReminders: true, ImsakMinutes: 10,
 		Reciter: "Alafasy_128kbps", FontSize: 30, Theme: "night",
 		Stations: []Station{
 			{"cairo", "إذاعة القرآن الكريم من القاهرة", "https://stream.radiojar.com/8s5u5tpdtwzuv"},
@@ -113,6 +146,28 @@ func Load() Config {
 	}
 	if c.AdhanVolume <= 0 || c.AdhanVolume > 100 {
 		c.AdhanVolume = 80
+	}
+	if c.Riwaya == "" {
+		c.Riwaya = "hafs"
+	}
+	if c.Lang == "" {
+		c.Lang = "ar"
+	}
+	if c.ImsakMinutes < 0 || c.ImsakMinutes > 60 {
+		c.ImsakMinutes = 10
+	}
+	if c.HijriMethod == "" {
+		c.HijriMethod = "umalqura"
+	}
+	hijri.SetMethod(c.HijriMethod)
+	if c.LineHeight < 1.6 || c.LineHeight > 3.6 {
+		c.LineHeight = 2.4
+	}
+	if c.PageWidth < 520 || c.PageWidth > 1400 {
+		c.PageWidth = 860
+	}
+	if c.Fonts == nil {
+		c.Fonts = map[string]string{}
 	}
 	return c
 }

@@ -35,24 +35,48 @@ type Ayah struct {
 	Juz   int    `json:"juz"`
 	Page  int    `json:"page"`
 	Sajda bool   `json:"sajda"`
+	Q     int    `json:"q"` // rub' al-hizb, 1..240
 }
 
-type Store struct {
+// Corpus is one text of the Quran with its search indexes (Hafs, Warsh, Qalun...).
+type Corpus struct {
 	mu     sync.RWMutex
+	ID     string
+	Surahs []Surah
+	Ayahs  [][]Ayah
+	HafsOf [][][]int // other riwayat: the Hafs verse numbers each verse covers (nil for Hafs)
+	norm   [][]string
+	loose  [][]string
+	keys   [][][]string
+	dup    map[string][]int
+	off    []int
+	weight []float64
+}
+
+// Store holds the main (Hafs) corpus, plus tafsir editions, other riwayat and tajweed data.
+type Store struct {
+	*Corpus
+	emu sync.Mutex
+	ed  map[string][][]string
+	cps map[string]*Corpus
+	tj  map[int]map[int][][3]int
+}
+
+func New() *Store {
+	return &Store{Corpus: &Corpus{ID: "hafs"}, ed: map[string][][]string{}, cps: map[string]*Corpus{}}
+}
+
+type diskQuran struct {
 	Surahs []Surah  `json:"surahs"`
 	Ayahs  [][]Ayah `json:"ayahs"`
-	norm   [][]string
-	ed     map[string][][]string
 }
-
-func New() *Store { return &Store{ed: map[string][][]string{}} }
 
 func dataPath() string { return filepath.Join(config.Dir(), "quran.json") }
 
-func (s *Store) Ready() bool {
+func (s *Corpus) Ready() bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return len(s.Surahs) == 114
+	return len(s.Surahs) == 114 && len(s.Ayahs) == 114
 }
 
 func (s *Store) Load() error {
@@ -60,46 +84,86 @@ func (s *Store) Load() error {
 	if err != nil {
 		return err
 	}
-	var d Store
+	var d diskQuran
 	if err := json.Unmarshal(b, &d); err != nil {
 		return err
 	}
 	if len(d.Surahs) != 114 || len(d.Ayahs) != 114 {
 		return errors.New("quran.json is incomplete")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.Surahs, s.Ayahs = d.Surahs, d.Ayahs
-	s.norm = make([][]string, 114)
-	for i, list := range s.Ayahs {
-		s.norm[i] = make([]string, len(list))
-		for j, a := range list {
-			s.norm[i][j] = Normalize(a.Text)
-		}
+	if len(d.Ayahs[0]) == 0 || d.Ayahs[0][0].Q == 0 {
+		return errors.New("نسخة المصحف قديمة (بدون الأحزاب): أعد تحميل المصحف")
 	}
+	c := &Corpus{ID: "hafs", Surahs: d.Surahs, Ayahs: d.Ayahs}
+	c.index()
+	s.emu.Lock()
+	s.Corpus = c
+	s.cps = map[string]*Corpus{}
+	s.emu.Unlock()
 	return nil
 }
 
-// Normalize strips tashkeel/Quranic marks and unifies letter variants for search.
-func Normalize(in string) string {
-	var b strings.Builder
-	for _, r := range in {
-		switch {
-		case r >= 0x064B && r <= 0x065F, r == 0x0670, r == 0x0640, r >= 0x06D6 && r <= 0x06ED:
-			continue
-		case r == 'ٱ' || r == 'أ' || r == 'إ' || r == 'آ':
-			b.WriteRune('ا')
-		case r == 'ى' || r == 'ئ':
-			b.WriteRune('ي')
-		case r == 'ة':
-			b.WriteRune('ه')
-		case r == 'ؤ':
-			b.WriteRune('و')
-		default:
-			b.WriteRune(r)
+func (s *Corpus) index() {
+	s.norm = make([][]string, len(s.Ayahs))
+	s.loose = make([][]string, len(s.Ayahs))
+	s.keys = make([][][]string, len(s.Ayahs))
+	s.off = make([]int, len(s.Ayahs)+1)
+	s.dup = map[string][]int{}
+	gi := 0
+	total := 0.0
+	var pageWords [606]float64
+	for i, list := range s.Ayahs {
+		s.off[i] = gi
+		s.norm[i] = make([]string, len(list))
+		s.loose[i] = make([]string, len(list))
+		s.keys[i] = make([][]string, len(list))
+		for j, a := range list {
+			n := Normalize(a.Text)
+			s.norm[i][j] = n
+			s.loose[i][j] = NormalizeLoose(a.Text)
+			s.keys[i][j] = strings.Fields(n)
+			s.dup[n] = append(s.dup[n], gi)
+			w := float64(len(s.keys[i][j]))
+			total += w
+			if a.Page >= 0 && a.Page < len(pageWords) {
+				pageWords[a.Page] += w
+			}
+			gi++
 		}
 	}
-	return strings.Join(strings.Fields(b.String()), " ")
+	s.off[len(s.Ayahs)] = gi
+	// Ayah weight = its share of a mushaf page, so one page adds up to about 1.
+	// Texts without page numbers (other riwayat) use an average page of total/604 words.
+	hasPages := pageWords[0] == 0
+	perPage := total / 604.0
+	if perPage <= 0 {
+		perPage = 1
+	}
+	s.weight = make([]float64, gi)
+	gi = 0
+	for i, list := range s.Ayahs {
+		for j, a := range list {
+			pw := perPage
+			if hasPages && a.Page >= 0 && a.Page < len(pageWords) && pageWords[a.Page] > 0 {
+				pw = pageWords[a.Page]
+			}
+			s.weight[gi] = float64(len(s.keys[i][j])) / pw
+			gi++
+		}
+	}
+}
+
+// HafsNumbers returns the Hafs verse numbers that verse (surah, n) of this text covers.
+func (s *Corpus) HafsNumbers(surah, n int) []int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.HafsOf == nil {
+		return []int{n}
+	}
+	if surah < 1 || surah > len(s.HafsOf) || n < 1 || n > len(s.HafsOf[surah-1]) {
+		return nil
+	}
+	return s.HafsOf[surah-1][n-1]
 }
 
 type apiAyah struct {
@@ -107,6 +171,7 @@ type apiAyah struct {
 	NumberInSurah int             `json:"numberInSurah"`
 	Juz           int             `json:"juz"`
 	Page          int             `json:"page"`
+	HizbQuarter   int             `json:"hizbQuarter"`
 	Sajda         json.RawMessage `json:"sajda"`
 }
 type apiSurah struct {
@@ -144,7 +209,7 @@ func (s *Store) Download(ctx context.Context) error {
 	if len(r.Data.Surahs) != 114 {
 		return fmt.Errorf("عدد السور %d بدل 114", len(r.Data.Surahs))
 	}
-	out := Store{}
+	out := diskQuran{}
 	total := 0
 	for i, sr := range r.Data.Surahs {
 		out.Surahs = append(out.Surahs, Surah{sr.Number, sr.Name, sr.EnglishName, sr.RevelationType, len(sr.Ayahs)})
@@ -156,7 +221,7 @@ func (s *Store) Download(ctx context.Context) error {
 				text = stripBasmala(text)
 			}
 			sj := len(a.Sajda) > 0 && string(a.Sajda) != "false"
-			list = append(list, Ayah{sr.Number, a.NumberInSurah, text, a.Juz, a.Page, sj})
+			list = append(list, Ayah{sr.Number, a.NumberInSurah, text, a.Juz, a.Page, sj, a.HizbQuarter})
 		}
 		total += len(list)
 		out.Ayahs = append(out.Ayahs, list)
@@ -187,7 +252,7 @@ func stripBasmala(text string) string {
 	return text
 }
 
-func (s *Store) Surah(n int) []Ayah {
+func (s *Corpus) Surah(n int) []Ayah {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if n < 1 || n > len(s.Ayahs) {
@@ -196,7 +261,7 @@ func (s *Store) Surah(n int) []Ayah {
 	return s.Ayahs[n-1]
 }
 
-func (s *Store) Page(p int) []Ayah {
+func (s *Corpus) Page(p int) []Ayah {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	var out []Ayah
@@ -211,7 +276,7 @@ func (s *Store) Page(p int) []Ayah {
 }
 
 // JuzStarts returns the first ayah of each of the 30 juz.
-func (s *Store) JuzStarts() []Ayah {
+func (s *Corpus) JuzStarts() []Ayah {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	var out []Ayah
@@ -227,28 +292,7 @@ func (s *Store) JuzStarts() []Ayah {
 	return out
 }
 
-func (s *Store) Search(q string, limit int) []Ayah {
-	nq := Normalize(q)
-	if nq == "" {
-		return nil
-	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	var out []Ayah
-	for i, list := range s.norm {
-		for j, t := range list {
-			if strings.Contains(t, nq) {
-				out = append(out, s.Ayahs[i][j])
-				if len(out) >= limit {
-					return out
-				}
-			}
-		}
-	}
-	return out
-}
-
-func (s *Store) Info(n int) (Surah, bool) {
+func (s *Corpus) Info(n int) (Surah, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if n < 1 || n > len(s.Surahs) {
@@ -342,9 +386,9 @@ func (s *Store) DownloadEdition(ctx context.Context, id string) error {
 	if err := os.Rename(tmp, editionPath(id)); err != nil {
 		return err
 	}
-	s.mu.Lock()
+	s.emu.Lock()
 	delete(s.ed, id)
-	s.mu.Unlock()
+	s.emu.Unlock()
 	return nil
 }
 
@@ -352,8 +396,8 @@ func (s *Store) EditionText(id string, surah, ayah int) string {
 	if !validEdition(id) {
 		return ""
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.emu.Lock()
+	defer s.emu.Unlock()
 	if s.ed == nil {
 		s.ed = map[string][][]string{}
 	}
@@ -372,7 +416,7 @@ func (s *Store) EditionText(id string, surah, ayah int) string {
 }
 
 // AyahAt returns the i-th ayah of the whole Quran (0-based).
-func (s *Store) AyahAt(i int) (Ayah, bool) {
+func (s *Corpus) AyahAt(i int) (Ayah, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, list := range s.Ayahs {
@@ -384,7 +428,7 @@ func (s *Store) AyahAt(i int) (Ayah, bool) {
 	return Ayah{}, false
 }
 
-func (s *Store) SurahName(n int) string {
+func (s *Corpus) SurahName(n int) string {
 	if info, ok := s.Info(n); ok {
 		return strings.TrimPrefix(info.Name, "سورة ")
 	}

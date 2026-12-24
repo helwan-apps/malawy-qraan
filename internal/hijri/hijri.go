@@ -2,7 +2,10 @@
 // manual day offset, so it can be aligned with the local moon sighting.
 package hijri
 
-import "time"
+import (
+	"sort"
+	"time"
+)
 
 type Date struct{ Year, Month, Day int }
 
@@ -29,14 +32,52 @@ func fromJDN(jd int) Date {
 	return Date{y, m, d}
 }
 
+var useUQ = true
+
+// SetMethod chooses "umalqura" (the official Saudi table, default) or "tabular" (arithmetic).
+func SetMethod(m string) { useUQ = m != "tabular" }
+
+func fromUQ(jd int) (Date, bool) {
+	if jd < int(uqStarts[0]) || jd >= int(uqStarts[len(uqStarts)-1]) {
+		return Date{}, false
+	}
+	i := sort.Search(len(uqStarts), func(k int) bool { return int(uqStarts[k]) > jd }) - 1
+	return Date{uqFirstYear + i/12, i%12 + 1, jd - int(uqStarts[i]) + 1}, true
+}
+
+// jdnToGreg converts a Julian Day Number to a Gregorian date.
+func jdnToGreg(j int) (int, int, int) {
+	a := j + 32044
+	b := (4*a + 3) / 146097
+	c := a - 146097*b/4
+	d := (4*c + 3) / 1461
+	e := c - 1461*d/4
+	m := (5*e + 2) / 153
+	return 100*b + d - 4800 + m/10, m + 3 - 12*(m/10), e - (153*m+2)/5 + 1
+}
+
 // To converts a Gregorian time to Hijri; offset shifts the result in days.
 func To(t time.Time, offset int) Date {
 	t = t.AddDate(0, 0, offset)
-	return fromJDN(jdn(t.Year(), int(t.Month()), t.Day()))
+	jd := jdn(t.Year(), int(t.Month()), t.Day())
+	if useUQ {
+		if d, ok := fromUQ(jd); ok {
+			return d
+		}
+	}
+	return fromJDN(jd)
 }
 
 // From converts a Hijri date to Gregorian by searching around an estimate.
 func From(y, m, d, offset int, loc *time.Location) (time.Time, bool) {
+	if useUQ && y >= uqFirstYear && y < uqFirstYear+183 && m >= 1 && m <= 12 && d >= 1 && d <= 30 {
+		i := (y-uqFirstYear)*12 + m - 1
+		if i+1 < len(uqStarts) && d <= int(uqStarts[i+1]-uqStarts[i]) {
+			gy, gm, gd := jdnToGreg(int(uqStarts[i]) + d - 1)
+			return time.Date(gy, time.Month(gm), gd, 12, 0, 0, 0, loc).AddDate(0, 0, -offset), true
+		}
+		return time.Time{}, false
+	}
 	target := Date{y, m, d}
 	gy := int(float64(y)*0.970229 + 621.5744)
 	start := time.Date(gy-1, 1, 1, 12, 0, 0, 0, loc)

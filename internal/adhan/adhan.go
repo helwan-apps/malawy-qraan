@@ -6,10 +6,7 @@ package adhan
 import (
 	"context"
 	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"syscall"
+	"log"
 	"time"
 
 	"malawy-qraan/internal/config"
@@ -23,12 +20,13 @@ var player = &radio.Player{}
 
 func notify(cfg config.Config, title, body string) {
 	if cfg.Notify {
-		_ = exec.Command("notify-send", "-a", "ملاوي قرآن", title, body).Start()
+		sysNotify(title, body)
 	}
 }
 
 // Fire notifies and plays the adhan (used by the scheduler and the test button).
 func Fire(cfg config.Config, key, name string) {
+	log.Printf("adhan: %s (%s) source=%q", name, key, cfg.AdhanSource)
 	notify(cfg, "حان الآن موعد أذان "+name, "حيّ على الصلاة")
 	src := cfg.AdhanSource
 	if key == "fajr" && cfg.AdhanFajrSource != "" {
@@ -43,20 +41,7 @@ func Fire(cfg config.Config, key, name string) {
 // StopAdhan stops the adhan, including one started by the background daemon.
 func StopAdhan() {
 	player.Stop()
-	_ = exec.Command("pkill", "-f", "malawy-adhan-audio").Run()
-}
-
-// Lock takes the single-scheduler lock; keep the file open for as long as you run.
-func Lock() (*os.File, error) {
-	f, err := os.OpenFile(filepath.Join(config.Dir(), "adhan.lock"), os.O_CREATE|os.O_RDWR, 0o644)
-	if err != nil {
-		return nil, err
-	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		f.Close()
-		return nil, err
-	}
-	return f, nil
+	stopOther()
 }
 
 // Running reports whether a daemon already holds the lock.
@@ -118,6 +103,21 @@ func Run(ctx context.Context, onFire func(key, name string)) {
 				if a, ok := q.AyahAt((now.YearDay()*997 + now.Year()*31) % 6236); ok {
 					notify(cfg, fmt.Sprintf("آية اليوم — %s : %d", q.SurahName(a.Surah), a.N), a.Text)
 				}
+			}
+		}
+		today := now.Format("2006-01-02")
+		if cfg.AdhkarReminders {
+			done := config.LoadState().Adhkar[today]
+			if due(times.Fajr.Add(20*time.Minute)) && !done["morning"] && once("adhkar-m") {
+				notify(cfg, "أذكار الصباح", "حان وقت أذكار الصباح. افتح ملاوي قرآن ثم الأذكار.")
+			}
+			if due(times.Asr.Add(15*time.Minute)) && !done["evening"] && once("adhkar-e") {
+				notify(cfg, "أذكار المساء", "حان وقت أذكار المساء. افتح ملاوي قرآن ثم الأذكار.")
+			}
+		}
+		if cfg.RamadanReminders && hijri.To(now, cfg.HijriOffset).Month == 9 && cfg.ImsakMinutes > 0 && !times.Fajr.IsZero() {
+			if due(times.Fajr.Add(-time.Duration(cfg.ImsakMinutes)*time.Minute)) && once("imsak") {
+				notify(cfg, "وقت الإمساك", fmt.Sprintf("باقي %d دقائق على أذان الفجر", cfg.ImsakMinutes))
 			}
 		}
 		if cfg.FastingReminder && due(times.Isha) && once("fast") {

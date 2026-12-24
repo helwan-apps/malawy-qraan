@@ -26,7 +26,7 @@ func spawnDetached(args ...string) {
 		return
 	}
 	cmd := exec.Command(exe, args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	detach(cmd)
 	if cmd.Start() == nil {
 		_ = cmd.Process.Release()
 	}

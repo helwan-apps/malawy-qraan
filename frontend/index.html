@@ -10,9 +10,12 @@
 <nav class="rail" aria-label="التنقل">
   <div class="brand">ملاوي<br>قرآن</div>
   <button class="tab on" data-tab="quran">المصحف</button>
+  <button class="tab" data-tab="hifz">الحفظ</button>
   <button class="tab" data-tab="wird">الورد</button>
+  <button class="tab" data-tab="adhkar">الأذكار</button>
   <button class="tab" data-tab="prayer">المواقيت</button>
   <button class="tab" data-tab="calendar">التقويم</button>
+  <button class="tab" data-tab="ramadan">رمضان</button>
   <button class="tab" data-tab="radio">الراديو</button>
   <button class="tab" data-tab="settings">الإعدادات</button>
 </nav>
@@ -22,52 +25,135 @@
 <section id="quran" class="pane on">
   <div id="setup" class="setup" hidden>
     <h2>تحميل نص المصحف</h2>
-    <p>النص بالرسم العثماني يُحمَّل مرة واحدة من alquran.cloud ويُتحقَّق منه (١١٤ سورة و٦٢٣٦ آية) ثم يُحفظ على جهازك.</p>
+    <p>النص بالرسم العثماني (رواية حفص) يُحمَّل مرة واحدة من alquran.cloud ويُتحقَّق منه (١١٤ سورة و٦٢٣٦ آية) ثم يُحفظ على جهازك.</p>
+    <p id="setup-old" class="muted">لو كنت حمّلت المصحف من نسخة سابقة من البرنامج فأعد التحميل الآن لتفعيل الأحزاب والمزايا الجديدة.</p>
     <button id="dl" class="primary">تحميل المصحف</button>
     <p id="dlmsg" class="msg"></p>
   </div>
 
   <div id="reader" class="reader" hidden>
     <header class="bar">
-      <div class="bar-title" id="title"></div>
+      <div class="bar-title"><span id="title"></span><small id="subtitle" class="muted"></small></div>
       <div class="bar-tools">
-        <button id="prev" title="السابق">‹ السابق</button>
-        <button id="next" title="التالي">التالي ›</button>
-        <button id="mode" title="تبديل العرض">عرض الصفحة</button>
-        <button id="hifz" title="إخفاء الآيات للحفظ">وضع الحفظ</button>
-        <button id="b-done" title="تسجيل الصفحة في الورد">✓ أتممت الصفحة</button>
-        <button id="fsm" title="تصغير الخط">أ−</button>
-        <button id="fsp" title="تكبير الخط">أ+</button>
+        <span class="grp">
+          <button id="prev" title="السابق (→)">‹</button>
+          <button id="next" title="التالي (←)">›</button>
+          <button id="mode" class="hafs-only" title="تبديل العرض">عرض الصفحة</button>
+          <button id="focus" title="وضع التركيز (F)">تركيز</button>
+        </span>
+        <span class="grp">
+          <select id="riw" title="الرواية" aria-label="الرواية"></select>
+          <button id="fmt" title="تنسيق القراءة">تنسيق</button>
+          <button id="waqf-help" class="hafs-only" title="معنى علامات الوقف">علامات الوقف</button>
+        </span>
+        <span class="grp">
+          <button id="hide-mode" title="إخفاء الآيات للحفظ">وضع الحفظ</button>
+          <button id="b-done" class="hafs-only" title="تسجيل الصفحة في الورد">✓ أتممت الصفحة</button>
+        </span>
+      </div>
+      <div id="fmt-pop" class="pop" hidden>
+        <label>حجم الخط <input id="f-size" type="range" min="20" max="72" step="1"></label>
+        <label>المسافة بين الأسطر <input id="f-lh" type="range" min="1.8" max="3.4" step="0.1"></label>
+        <label>عرض سطر القراءة <input id="f-width" type="range" min="560" max="1200" step="20"></label>
+        <label>المظهر
+          <select id="f-theme"><option value="night">ليلي</option><option value="paper">نهاري</option><option value="sepia">قراءة مريحة (سيبيا)</option><option value="auto">تلقائي حسب الوقت</option></select>
+        </label>
+        <label class="chk"><input id="f-warm" type="checkbox"> فلتر دافئ للعين</label>
+        <label class="chk"><input id="f-waqf" type="checkbox"> تلوين علامات الوقف</label>
+        <label class="chk hafs-only"><input id="f-taj" type="checkbox"> تلوين أحكام التجويد</label>
+        <label class="chk"><input id="f-follow" type="checkbox" checked> تتبّع الآية أثناء التلاوة</label>
+      </div>
+      <div id="waqf-pop" class="pop" hidden>
+        <div class="lg"><span class="wq w-m">ۘ</span> م: وقف لازم</div>
+        <div class="lg"><span class="wq w-j">ۚ</span> ج: وقف جائز</div>
+        <div class="lg"><span class="wq w-qli">ۗ</span> قلى: الوقف أولى</div>
+        <div class="lg"><span class="wq w-sli">ۖ</span> صلى: الوصل أولى</div>
+        <div class="lg"><span class="wq w-la">ۙ</span> لا: لا يُوقف عليه</div>
+        <div class="lg"><span class="wq w-mu">ۛ</span> ∴ معانقة: يُوقف على أحد الموضعين</div>
+        <div class="lg"><span class="wq w-sk">ۜ</span> سكتة</div>
+        <div class="lg hafs-only" id="taj-legend-box"><b>ألوان التجويد</b><div id="taj-legend"></div></div>
+        <div class="lg"><span class="qb">الحزب</span> بداية الحزب وأرباعه، والابتداء يكون من أول الآية أو الجملة التامة بعد الوقف</div>
       </div>
     </header>
+    <div id="riw-note" class="notice" hidden></div>
     <article id="text" class="mushaf" tabindex="0"></article>
-    <div id="extra" class="extra" hidden>
-      <select id="ex-ed" aria-label="التفسير أو الترجمة"></select>
-      <div id="ex-text"></div>
+
+    <div id="sheet" class="sheet" hidden>
+      <div class="sheet-head">
+        <span id="sheet-tabs">
+          <button data-sh="tafsir">تفسير وترجمة</button>
+          <button data-sh="note">ملاحظتي</button>
+          <button data-sh="sim">آيات متشابهة</button>
+          <button data-sh="occ">مواضع الآية</button>
+          <button data-sh="hifz">حفظ هذه الآية</button>
+        </span>
+        <button id="sheet-x" title="إغلاق (Esc)">×</button>
+      </div>
+      <div id="sheet-body"></div>
     </div>
+
     <div id="actions" class="actions" hidden>
       <span id="asel"></span>
-      <button id="a-play">تشغيل الآية</button>
-      <button id="a-from">تشغيل من هنا</button>
-      <button id="a-bm">إشارة</button>
-      <button id="a-copy">نسخ</button>
-      <button id="a-extra">تفسير وترجمة</button>
-      <select id="a-times" aria-label="عدد التكرار"><option value="3">×٣</option><option value="5">×٥</option><option value="10" selected>×١٠</option><option value="20">×٢٠</option></select>
-      <button id="a-rep">كرّر الآية</button>
-      <button id="a-stop">إيقاف</button>
+      <span class="grp">
+        <button id="a-play">استمع</button>
+        <button id="a-from">من هنا</button>
+        <button id="a-stop">إيقاف</button>
+        <button id="a-dl" title="تنزيل تلاوة هذه السورة للاستماع بدون إنترنت">تنزيل السورة</button>
+      </span>
+      <span class="grp">
+        <input id="a-times" type="number" min="1" max="50" value="10" aria-label="عدد مرات التكرار" title="عدد مرات التكرار">
+        <button id="a-rep">كرّر الآية</button>
+      </span>
+      <span class="grp">
+        <button id="a-bm">إشارة</button>
+        <button id="a-copy">نسخ</button>
+        <button id="a-note">ملاحظة</button>
+        <button id="a-sim">متشابهات</button>
+        <button id="a-occ">مواضع</button>
+        <button id="a-tafsir">تفسير</button>
+        <button id="a-hifz" class="primary">حفظ</button>
+      </span>
     </div>
   </div>
 
   <aside class="index" id="index" hidden>
-    <input id="q" type="search" placeholder="ابحث في الآيات، أو اكتب رقم مثل ٢:٢٥٥" aria-label="بحث">
+    <input id="q" type="search" placeholder="ابحث في الآيات، أو اكتب رقمًا مثل ٢:٢٥٥" aria-label="بحث">
+    <div class="qopts">
+      <select id="qmode" aria-label="نوع البحث">
+        <option value="phrase">جزء من كلمة أو عبارة</option>
+        <option value="word">كلمات كاملة بالترتيب</option>
+        <option value="all">كل الكلمات بأي ترتيب</option>
+      </select>
+    </div>
     <div class="sub">
       <button class="on" data-sub="surahs">السور</button>
       <button data-sub="juz">الأجزاء</button>
+      <button data-sub="hizb">الأحزاب</button>
+      <button data-sub="go">انتقال</button>
+    </div>
+    <div class="sub">
       <button data-sub="marks">الإشارات</button>
+      <button data-sub="notes">ملاحظاتي</button>
       <button data-sub="found" hidden>النتائج</button>
     </div>
     <ul id="list"></ul>
   </aside>
+</section>
+
+<!-- الحفظ -->
+<section id="hifz" class="pane">
+  <nav class="subnav" id="h-nav">
+    <button data-h="today" class="on">اليوم</button>
+    <button data-h="review">المراجعة</button>
+    <button data-h="recall">استرجاع</button>
+    <button data-h="quiz">الاختبارات</button>
+    <button data-h="record">تسجيل صوتي</button>
+    <button data-h="schedule">الجدول</button>
+    <button data-h="stats">الإحصائيات</button>
+    <button data-h="plans">الخطط</button>
+    <button data-h="units">مقاطعي</button>
+  </nav>
+  <div id="h-body"></div>
 </section>
 
 <!-- الورد والمسبحة -->
@@ -164,6 +250,60 @@
   </div>
 </section>
 
+<!-- الأذكار -->
+<section id="adhkar" class="pane">
+  <div id="ad-setup" class="hcard" hidden>
+    <h3>تحميل الأذكار</h3>
+    <p>الأذكار من مجموعة «حصن المسلم» (مشروع Islamic-Pro-azkar-API). تُحمَّل مرة واحدة ثم تعمل بدون إنترنت. لم أكتب نصًّا واحدًا منها بنفسي.</p>
+    <button id="ad-dl" class="primary">تحميل الأذكار</button>
+    <p id="ad-msg" class="msg"></p>
+  </div>
+  <div id="ad-main" hidden>
+    <div class="hcard">
+      <h3>اليوم</h3>
+      <div class="row">
+        <button id="ad-morning" class="primary">أذكار الصباح</button>
+        <button id="ad-evening" class="primary">أذكار المساء</button>
+        <button id="ad-after">أذكار بعد الصلاة</button>
+        <button id="ad-sleep">أذكار النوم</button>
+      </div>
+      <p id="ad-today" class="muted"></p>
+    </div>
+    <input id="ad-q" type="search" placeholder="ابحث في تصنيفات الأذكار">
+    <div class="hcard">
+      <div id="ad-view"></div>
+    </div>
+    <ul id="ad-list" class="adlist"></ul>
+  </div>
+</section>
+
+<!-- رمضان -->
+<section id="ramadan" class="pane">
+  <h3 class="first">إمساكية رمضان</h3>
+  <div class="row">
+    <label>السنة الهجرية <input id="rm-year" type="number" min="1318" max="1500" dir="ltr"></label>
+    <button id="rm-go" class="primary">اعرض</button>
+    <button id="rm-export">تصدير CSV</button>
+    <button id="rm-wird">ختمة رمضان (٣٠ يومًا)</button>
+  </div>
+  <p id="rm-info" class="muted"></p>
+  <div class="tblwrap"><table id="rm-tbl" class="tbl"></table></div>
+  <h3>تتبّع الصيام والقضاء</h3>
+  <div class="stats" id="fs-stats"></div>
+  <div class="row">
+    <button id="fs-ramadan" class="primary">صمت اليوم (رمضان)</button>
+    <button id="fs-qada">صمت اليوم (قضاء)</button>
+    <button id="fs-sunnah">صمت اليوم (نافلة)</button>
+    <button id="fs-clear">إلغاء تسجيل اليوم</button>
+  </div>
+  <div class="row">
+    <label>أيام عليّ قضاؤها <input id="fs-owed-n" type="number" value="1" min="1" max="365" style="width:90px"></label>
+    <button id="fs-add">أضف إلى ما عليّ</button>
+    <button id="fs-sub">أنقص</button>
+  </div>
+  <ul id="fs-recent" class="events"></ul>
+</section>
+
 <!-- الراديو -->
 <section id="radio" class="pane">
   <div class="now"><span class="muted">الآن:</span> <strong id="now">لا شيء يعمل</strong> <button id="r-stop">إيقاف</button></div>
@@ -182,6 +322,18 @@
     <button id="rc-play" class="primary">تشغيل</button>
   </div>
   <p id="r-msg" class="msg"></p>
+  <h3>تنزيل التلاوة للاستماع بدون إنترنت</h3>
+  <p class="muted">تُنزَّل تلاوة القارئ المختار للرواية المفتوحة في المصحف، وتُشغَّل من جهازك تلقائيًا حين تتوفر.</p>
+  <div class="row">
+    <label>من سورة <select id="dl-from"></select></label>
+    <label>إلى سورة <select id="dl-to"></select></label>
+    <button id="dl-go" class="primary">تنزيل</button>
+    <button id="dl-cancel">إلغاء</button>
+  </div>
+  <div class="bar-prog"><i id="dl-bar"></i></div>
+  <p id="dl-msg" class="msg"></p>
+  <p id="dl-info" class="muted"></p>
+  <div class="row"><button id="dl-clear">حذف التلاوات المنزّلة</button></div>
   <h3>مؤقّت النوم</h3>
   <div class="row">
     <select id="sl-min"><option value="15">١٥ دقيقة</option><option value="30" selected>٣٠ دقيقة</option><option value="60">ساعة</option><option value="90">ساعة ونصف</option></select>
@@ -216,6 +368,13 @@
     <div class="row">
       <label>تعديل التاريخ الهجري (أيام) <input id="s-hoff" type="number" min="-2" max="2" dir="ltr"></label>
     </div>
+    <div class="row">
+      <button id="s-locate" type="button">حدّد موقعي تلقائيًا</button>
+      <span class="muted">يُرسل عنوان IP لخدمة تحديد موقع عامة عند الضغط فقط.</span>
+    </div>
+    <div class="row">
+      <label>التقويم الهجري <select id="s-hmethod"><option value="umalqura">أم القرى (الجدول الرسمي)</option><option value="tabular">حسابي (جدولي)</option></select></label>
+    </div>
     <h3>الأذان</h3>
     <div class="row">
       <label class="chk"><input id="s-adhan" type="checkbox"> تفعيل الأذان</label>
@@ -239,6 +398,11 @@
     </div>
     <h3>التنبيهات</h3>
     <div class="row">
+      <label class="chk"><input id="s-adhkar" type="checkbox"> تذكير أذكار الصباح والمساء</label>
+      <label class="chk"><input id="s-ramrem" type="checkbox"> تنبيه الإمساك في رمضان</label>
+      <label>الإمساك قبل الفجر بـ (دقيقة) <input id="s-imsak" type="number" min="0" max="60" style="width:90px"></label>
+    </div>
+    <div class="row">
       <label>تنبيه قبل الأذان <select id="s-pre"><option value="0">بدون</option><option value="5">٥ دقائق</option><option value="10">١٠ دقائق</option><option value="15">١٥ دقيقة</option><option value="20">٢٠ دقيقة</option></select></label>
       <label class="chk"><input id="s-kahf" type="checkbox"> تذكير سورة الكهف يوم الجمعة</label>
       <label class="chk"><input id="s-fast" type="checkbox"> تذكير بالصيام (الاثنين والخميس والأيام البيض وعرفة وعاشوراء)</label>
@@ -248,16 +412,55 @@
     <h3>القراءة</h3>
     <div class="row">
       <label>القارئ <select id="s-reciter"></select></label>
-      <label>الثيم <select id="s-theme"><option value="night">ليلي</option><option value="paper">ورقي</option></select></label>
+      <label>الثيم <select id="s-theme"><option value="night">ليلي</option><option value="paper">نهاري</option><option value="sepia">قراءة مريحة (سيبيا)</option><option value="auto">تلقائي حسب الوقت</option></select></label>
       <label>حجم الخط <input id="s-fs" type="number" min="18" max="72"></label>
     </div>
+    <h3>الفحص الذاتي</h3>
+    <div class="row">
+      <button id="dg-run" type="button">افحص النظام</button>
+      <button id="dg-net" type="button">افحص الاتصال</button>
+      <button id="dg-copy" type="button">انسخ تقرير المشكلة</button>
+      <button id="dg-wiz" type="button">أعد دليل الإعداد</button>
+    </div>
+    <ul id="dg-list" class="diag"></ul>
+    <h3>اللغة والتشغيل</h3>
+    <div class="row">
+      <label>لغة الواجهة <select id="s-lang"><option value="ar">العربية</option><option value="en">English</option></select></label>
+      <label class="chk"><input id="s-autostart" type="checkbox"> تشغيل الأذان والأيقونة مع بداية الجلسة</label>
+    </div>
+    <h3>النسخ الاحتياطي والمزامنة</h3>
+    <div class="row">
+      <button id="bk-export" type="button">تصدير نسخة احتياطية (zip)</button>
+      <button id="bk-import" type="button">استرجاع من نسخة</button>
+    </div>
+    <div class="row">
+      <label class="wide">مجلد المزامنة بين الأجهزة <input id="sy-dir" readonly placeholder="غير محدد"></label>
+      <button id="sy-pick" type="button">اختيار مجلد</button>
+      <button id="sy-now" type="button" class="primary">مزامنة الآن</button>
+      <button id="sy-clear" type="button">إيقاف المزامنة</button>
+    </div>
+    <p class="muted">اختر مجلدًا تزامنه أداة تستخدمها أصلًا (Syncthing أو Nextcloud أو Dropbox). تُدمج إشاراتك وملاحظاتك وحفظك ومراجعتك في ملف واحد، وتتم المزامنة تلقائيًا عند فتح البرنامج وإغلاقه. ما تحذفه على جهاز قد يعود من جهاز آخر.</p>
+    <h3>خطوط الروايات</h3>
+    <p class="muted">رواية ورش وقالون تحتاج خط مجمع الملك فهد المخصص لها ليظهر الرسم بدقة. اختر ملف الخط (ttf أو otf أو woff2) من جهازك، ويمكن أيضًا استخدام خط مخصص لحفص.</p>
+    <div id="s-fonts" class="row"></div>
     <button id="s-save" class="primary">حفظ الإعدادات</button>
     <span id="s-msg" class="msg"></span>
   </form>
 </section>
 </main>
 
+<div id="wiz" class="overlay" hidden><div class="ocard" id="wiz-card"></div></div>
+<div id="pal" class="overlay top" hidden>
+  <div class="ocard pal">
+    <input id="pal-q" type="search" placeholder="اذهب إلى أي مكان: سورة، آية ٢:٢٥٥، جزء، صفحة، أو اكتب أمرًا (Ctrl+K)" aria-label="بحث سريع" autocomplete="off">
+    <ul id="pal-list"></ul>
+  </div>
+</div>
 <div id="toast" class="toast" hidden></div>
 <script src="main.js"></script>
+<script src="hifz.js"></script>
+<script src="extras.js"></script>
+<script src="tools.js"></script>
+<script src="i18n.js"></script>
 </body>
 </html>
